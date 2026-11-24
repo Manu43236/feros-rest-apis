@@ -3018,9 +3018,9 @@ public class ReportServiceImpl implements ReportService {
         return sparePartsInventoryRepository.findByTenantIdOrderBySparePartNameAsc(tenantId).stream()
                 .map(inv -> {
                     var part = inv.getSparePart();
-                    int qty = inv.getQuantity() != null ? inv.getQuantity() : 0;
+                    BigDecimal qty = inv.getQuantity() != null ? inv.getQuantity() : BigDecimal.ZERO;
                     int minLevel = part.getMinStockLevel() != null ? part.getMinStockLevel() : 0;
-                    String status = qty == 0 ? "OUT" : (qty <= minLevel ? "LOW" : "OK");
+                    String status = qty.signum() == 0 ? "OUT" : (qty.compareTo(BigDecimal.valueOf(minLevel)) <= 0 ? "LOW" : "OK");
                     return StockSummaryRow.builder()
                             .partId(part.getId())
                             .partName(part.getName())
@@ -3052,7 +3052,7 @@ public class ReportServiceImpl implements ReportService {
                             .partNumber(part.getPartNumber())
                             .category(part.getCategory())
                             .unit(part.getUnit())
-                            .quantity(t.getQuantity() != null ? t.getQuantity() : 0)
+                            .quantity(t.getQuantity() != null ? t.getQuantity() : BigDecimal.ZERO)
                             .unitCost(t.getUnitCost())
                             .totalCost(t.getTotalCost())
                             .supplierName(t.getSupplierName())
@@ -3095,7 +3095,7 @@ public class ReportServiceImpl implements ReportService {
                             .partNumber(part.getPartNumber())
                             .category(part.getCategory())
                             .unit(part.getUnit())
-                            .quantity(t.getQuantity() != null ? t.getQuantity() : 0)
+                            .quantity(t.getQuantity() != null ? t.getQuantity() : BigDecimal.ZERO)
                             .totalCost(t.getTotalCost())
                             .transactionType(t.getTransactionType().name())
                             .vehicleRegistration(vehicleReg)
@@ -3121,8 +3121,8 @@ public class ReportServiceImpl implements ReportService {
                             .partNumber(part.getPartNumber())
                             .category(part.getCategory())
                             .unit(part.getUnit())
-                            .quantityRequested(sp.getQuantityRequested() != null ? sp.getQuantityRequested() : 0)
-                            .quantityApproved(sp.getQuantityApproved() != null ? sp.getQuantityApproved() : 0)
+                            .quantityRequested(sp.getQuantityRequested() != null ? sp.getQuantityRequested() : BigDecimal.ZERO)
+                            .quantityApproved(sp.getQuantityApproved() != null ? sp.getQuantityApproved() : BigDecimal.ZERO)
                             .vehicleRegistration(vehicle != null ? vehicle.getRegistrationNumber() : null)
                             .vehicleType(vehicle != null && vehicle.getVehicleType() != null ? vehicle.getVehicleType().getName() : null)
                             .requestedBy(sp.getRequestedBy() != null ? sp.getRequestedBy().getName() : null)
@@ -3166,7 +3166,7 @@ public class ReportServiceImpl implements ReportService {
                     .partId(part.getId())
                     .partName(part.getName())
                     .partCategory(part.getCategory())
-                    .timesConsumed(txns.stream().mapToInt(t -> t.getQuantity() != null ? t.getQuantity() : 0).sum())
+                    .timesConsumed(txns.stream().map(t -> t.getQuantity() != null ? t.getQuantity() : BigDecimal.ZERO).reduce(BigDecimal.ZERO, BigDecimal::add))
                     .totalCost(totalCost)
                     .build();
         }).sorted(Comparator.comparing(ConsumptionByVehicleRow::getRegistrationNumber)

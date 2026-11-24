@@ -108,8 +108,8 @@ public class ServiceManagerDashboardResponse {
         private Long partId;
         private String partName;
         private String partNumber;
-        private Integer quantityRequested;
-        private Integer quantityApproved;
+        private BigDecimal quantityRequested;
+        private BigDecimal quantityApproved;
         private ServicePartStatus status;
     }
 }

@@ -6,6 +6,7 @@ import com.feros.api.enums.ServicePartStatus;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -34,11 +35,11 @@ public class ServicePart {
     @JoinColumn(name = "spare_part_id", nullable = false)
     private SparePart sparePart;
 
-    @Column(name = "quantity_requested", nullable = false)
-    private Integer quantityRequested;
+    @Column(name = "quantity_requested", nullable = false, columnDefinition = "DECIMAL(12,3)")
+    private BigDecimal quantityRequested;
 
-    @Column(name = "quantity_approved")
-    private Integer quantityApproved;
+    @Column(name = "quantity_approved", columnDefinition = "DECIMAL(12,3)")
+    private BigDecimal quantityApproved;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false)

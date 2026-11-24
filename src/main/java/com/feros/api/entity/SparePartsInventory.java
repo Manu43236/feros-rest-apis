@@ -4,6 +4,7 @@ import com.feros.api.entity.master.SparePart;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -27,9 +28,9 @@ public class SparePartsInventory {
     @JoinColumn(name = "spare_part_id", nullable = false)
     private SparePart sparePart;
 
-    @Column(name = "quantity", nullable = false)
+    @Column(name = "quantity", nullable = false, columnDefinition = "DECIMAL(12,3)")
     @Builder.Default
-    private Integer quantity = 0;
+    private BigDecimal quantity = BigDecimal.ZERO;
 
     @Column(name = "last_updated")
     private LocalDateTime lastUpdated;

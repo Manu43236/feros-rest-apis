@@ -19,7 +19,7 @@ public class SparePartsTransactionResponse {
     private String partName;
     private String unit;
     private StockTransactionType transactionType;
-    private Integer quantity;
+    private BigDecimal quantity;
     private BigDecimal unitCost;
     private BigDecimal totalCost;
     private StockReferenceType referenceType;

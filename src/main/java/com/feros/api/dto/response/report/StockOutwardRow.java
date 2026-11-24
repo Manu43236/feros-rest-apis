@@ -13,7 +13,7 @@ public class StockOutwardRow {
     private String partNumber;
     private String category;
     private String unit;
-    private int quantity;
+    private BigDecimal quantity;
     private BigDecimal totalCost;
     private String transactionType; // OUT / DAMAGE
     private String vehicleRegistration;

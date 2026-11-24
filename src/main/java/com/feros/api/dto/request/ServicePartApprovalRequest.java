@@ -4,6 +4,8 @@ import com.feros.api.enums.ServicePartStatus;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
 
+import java.math.BigDecimal;
+
 @Getter
 @Setter
 @NoArgsConstructor
@@ -14,6 +16,6 @@ public class ServicePartApprovalRequest {
     @NotNull(message = "Status is required")
     private ServicePartStatus status; // APPROVED or REJECTED
 
-    private Integer quantityApproved; // required if APPROVED
+    private BigDecimal quantityApproved; // required if APPROVED
     private String rejectionReason;   // required if REJECTED
 }

@@ -6,6 +6,7 @@ import com.feros.api.util.TimeUtil;
 import jakarta.persistence.*;
 import lombok.*;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
@@ -39,8 +40,8 @@ public class ConsumableIssueRequest {
     @JoinColumn(name = "spare_part_id")
     private SparePart sparePart;
 
-    @Column(name = "quantity_issued")
-    private Integer quantityIssued;
+    @Column(name = "quantity_issued", columnDefinition = "DECIMAL(12,3)")
+    private BigDecimal quantityIssued;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "requested_by", nullable = false)

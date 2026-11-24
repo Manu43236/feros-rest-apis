@@ -1,5 +1,7 @@
 package com.feros.api.dto.response;
 
+import java.math.BigDecimal;
+
 import lombok.*;
 
 @Data
@@ -13,5 +15,5 @@ public class VehiclePartConsumptionResponse {
     private String partName;
     private String partNumber;
     private String category;
-    private int totalQuantity;
+    private BigDecimal totalQuantity;
 }

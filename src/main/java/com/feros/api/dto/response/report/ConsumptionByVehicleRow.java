@@ -12,6 +12,6 @@ public class ConsumptionByVehicleRow {
     private Long partId;
     private String partName;
     private String partCategory;
-    private int timesConsumed;
+    private BigDecimal timesConsumed;
     private BigDecimal totalCost;
 }

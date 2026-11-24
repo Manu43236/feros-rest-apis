@@ -16,7 +16,7 @@ public class StockItemResponse {
     private String partNumber;
     private String category;
     private String unit;
-    private Integer quantity;
+    private BigDecimal quantity;
     private Integer minStockLevel;
     private Boolean isLowStock; // quantity <= minStockLevel
     private BigDecimal lastUnitCost; // last purchase price

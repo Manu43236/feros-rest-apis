@@ -1,5 +1,7 @@
 package com.feros.api.dto.response;
 
+import java.math.BigDecimal;
+
 import lombok.*;
 
 import java.util.List;
@@ -25,7 +27,7 @@ public class BulkInvoiceStockInResponse {
     public static class SavedItem {
         private Long sparePartId;
         private String partName;
-        private int quantity;
+        private BigDecimal quantity;
     }
 
     @Getter

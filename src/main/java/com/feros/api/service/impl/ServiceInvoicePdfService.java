@@ -108,7 +108,7 @@ public class ServiceInvoicePdfService {
                     ptable.setWidthPercentage(100);
                     addTableHeader(ptable, "Part Name", "Part No", "Qty", "Unit Cost (₹)", "Total (₹)");
                     for (ServicePart p : parts) {
-                        int qty = p.getQuantityApproved() != null ? p.getQuantityApproved() : p.getQuantityRequested();
+                        BigDecimal qty = p.getQuantityApproved() != null ? p.getQuantityApproved() : p.getQuantityRequested();
                         SparePartsTransaction tx = txByPartId.get(p.getId());
                         BigDecimal unitCost  = tx != null && tx.getUnitCost()  != null ? tx.getUnitCost()  : BigDecimal.ZERO;
                         BigDecimal totalCost = tx != null && tx.getTotalCost() != null ? tx.getTotalCost() : BigDecimal.ZERO;

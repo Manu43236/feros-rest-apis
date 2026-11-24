@@ -66,7 +66,7 @@ public class ServiceInvoiceResponse {
         private String partName;
         private String partNumber;
         private String unit;
-        private Integer quantity;
+        private BigDecimal quantity;
         private BigDecimal unitCost;
         private BigDecimal totalCost;
     }

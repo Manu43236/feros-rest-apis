@@ -66,7 +66,7 @@ public class EquipmentServicePartServiceImpl implements EquipmentServicePartServ
         if (autoApprove) {
             SparePartsInventory inv = inventoryRepository.findByTenantIdAndSparePartId(tid, part.getId())
                     .orElseThrow(() -> new FerosException("No inventory record for this part", HttpStatus.NOT_FOUND));
-            if (inv.getQuantity() < request.getQuantityRequested())
+            if (inv.getQuantity().compareTo(request.getQuantityRequested()) < 0)
                 throw new FerosException("Insufficient stock. Only " + inv.getQuantity() + " "
                         + part.getName() + " available.", HttpStatus.BAD_REQUEST);
 
@@ -80,7 +80,7 @@ public class EquipmentServicePartServiceImpl implements EquipmentServicePartServ
                     .build();
             esp = partRepository.save(esp);
 
-            inv.setQuantity(inv.getQuantity() - request.getQuantityRequested());
+            inv.setQuantity(inv.getQuantity().subtract(request.getQuantityRequested()));
             inv.setLastUpdated(LocalDateTime.now());
             inventoryRepository.save(inv);
 
@@ -93,7 +93,7 @@ public class EquipmentServicePartServiceImpl implements EquipmentServicePartServ
                     .transactionType(StockTransactionType.OUT)
                     .quantity(request.getQuantityRequested())
                     .unitCost(unitCost)
-                    .totalCost(unitCost.multiply(BigDecimal.valueOf(request.getQuantityRequested())))
+                    .totalCost(unitCost.multiply(request.getQuantityRequested()))
                     .referenceType(StockReferenceType.SERVICE)
                     .equipmentServicePart(esp)
                     .notes("Auto-approved for equipment service: " + service.getServiceNumber())
@@ -149,13 +149,13 @@ public class EquipmentServicePartServiceImpl implements EquipmentServicePartServ
         User approver = currentUser();
 
         if (request.getStatus() == ServicePartStatus.APPROVED) {
-            int qty = request.getQuantityApproved() != null ? request.getQuantityApproved() : esp.getQuantityRequested();
+            BigDecimal qty = request.getQuantityApproved() != null ? request.getQuantityApproved() : esp.getQuantityRequested();
 
             SparePartsInventory inv = inventoryRepository
                     .findByTenantIdAndSparePartId(tid, esp.getSparePart().getId())
                     .orElseThrow(() -> new FerosException("No inventory record for this part", HttpStatus.NOT_FOUND));
 
-            if (inv.getQuantity() < qty)
+            if (inv.getQuantity().compareTo(qty) < 0)
                 throw new FerosException("Insufficient stock. Only " + inv.getQuantity() + " "
                         + esp.getSparePart().getName() + " available.", HttpStatus.BAD_REQUEST);
 
@@ -165,7 +165,7 @@ public class EquipmentServicePartServiceImpl implements EquipmentServicePartServ
             esp.setApprovedAt(LocalDateTime.now());
 
             // Deduct from the SHARED inventory
-            inv.setQuantity(inv.getQuantity() - qty);
+            inv.setQuantity(inv.getQuantity().subtract(qty));
             inv.setLastUpdated(LocalDateTime.now());
             inventoryRepository.save(inv);
 
@@ -180,7 +180,7 @@ public class EquipmentServicePartServiceImpl implements EquipmentServicePartServ
                     .transactionType(StockTransactionType.OUT)
                     .quantity(qty)
                     .unitCost(unitCost)
-                    .totalCost(unitCost.multiply(BigDecimal.valueOf(qty)))
+                    .totalCost(unitCost.multiply(qty))
                     .referenceType(StockReferenceType.SERVICE)
                     .equipmentServicePart(esp)
                     .notes("Used in equipment service: " + esp.getService().getServiceNumber())
@@ -202,9 +202,9 @@ public class EquipmentServicePartServiceImpl implements EquipmentServicePartServ
 
     private EquipmentServicePartResponse toResponse(EquipmentServicePart p) {
         SparePart sp = p.getSparePart();
-        Integer stock = inventoryRepository
+        BigDecimal stock = inventoryRepository
                 .findByTenantIdAndSparePartId(p.getService().getTenant().getId(), sp.getId())
-                .map(SparePartsInventory::getQuantity).orElse(0);
+                .map(SparePartsInventory::getQuantity).orElse(BigDecimal.ZERO);
         var model = p.getService().getEquipment().getEquipmentType().getModel();
         String machineName = model.getMake().getName() + " " + model.getName();
         return EquipmentServicePartResponse.builder()

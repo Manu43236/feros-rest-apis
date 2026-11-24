@@ -14,7 +14,7 @@ public class StockInwardRow {
     private String partNumber;
     private String category;
     private String unit;
-    private int quantity;
+    private BigDecimal quantity;
     private BigDecimal unitCost;
     private BigDecimal totalCost;
     private String supplierName;

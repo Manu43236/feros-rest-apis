@@ -1,5 +1,7 @@
 package com.feros.api.dto.response;
 
+import java.math.BigDecimal;
+
 import com.feros.api.enums.ServicePartStatus;
 import com.feros.api.enums.ServiceStatus;
 import com.feros.api.enums.ServiceTaskStatus;
@@ -55,8 +57,8 @@ public class TechnicianVehicleTasksResponse {
         private Long partId;
         private String partName;
         private String partNumber;
-        private Integer quantityRequested;
-        private Integer quantityApproved;
+        private BigDecimal quantityRequested;
+        private BigDecimal quantityApproved;
         private ServicePartStatus status;
     }
 }

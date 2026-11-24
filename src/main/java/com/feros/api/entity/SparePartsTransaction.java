@@ -36,8 +36,8 @@ public class SparePartsTransaction {
     @Column(name = "transaction_type", nullable = false)
     private StockTransactionType transactionType;
 
-    @Column(name = "quantity", nullable = false)
-    private Integer quantity;
+    @Column(name = "quantity", nullable = false, columnDefinition = "DECIMAL(12,3)")
+    private BigDecimal quantity;
 
     @Column(name = "unit_cost")
     private BigDecimal unitCost;

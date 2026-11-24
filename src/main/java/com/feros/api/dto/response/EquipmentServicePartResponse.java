@@ -1,5 +1,7 @@
 package com.feros.api.dto.response;
 
+import java.math.BigDecimal;
+
 import com.feros.api.enums.ServicePartStatus;
 import lombok.*;
 
@@ -17,14 +19,14 @@ public class EquipmentServicePartResponse {
     private String sparePartName;
     private String partNumber;
     private String unit;
-    private Integer quantityRequested;
-    private Integer quantityApproved;
+    private BigDecimal quantityRequested;
+    private BigDecimal quantityApproved;
     private ServicePartStatus status;
     private String rejectionReason;
     private String requestedByName;
     private LocalDateTime createdAt;
     // Store-keeper approval context
-    private Integer availableStock;
+    private BigDecimal availableStock;
     private String serviceNumber;
     private String equipmentName;
 }

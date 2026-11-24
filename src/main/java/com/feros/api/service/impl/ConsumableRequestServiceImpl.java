@@ -111,8 +111,8 @@ public class ConsumableRequestServiceImpl implements ConsumableRequestService {
         if (request == null || request.getSparePartId() == null) {
             throw new FerosException("Select the consumable item to issue", HttpStatus.BAD_REQUEST);
         }
-        int quantity = request.getQuantity() != null ? request.getQuantity() : 0;
-        if (quantity <= 0) {
+        BigDecimal quantity = request.getQuantity() != null ? request.getQuantity() : BigDecimal.ZERO;
+        if (quantity.compareTo(BigDecimal.ZERO) <= 0) {
             throw new FerosException("Quantity must be greater than zero", HttpStatus.BAD_REQUEST);
         }
 
@@ -125,13 +125,13 @@ public class ConsumableRequestServiceImpl implements ConsumableRequestService {
         SparePartsInventory inv = inventoryRepository.findByTenantIdAndSparePartId(tenantId, part.getId())
                 .orElseThrow(() -> new FerosException("No inventory record found for " + part.getName(), HttpStatus.NOT_FOUND));
 
-        if (inv.getQuantity() < quantity) {
+        if (inv.getQuantity().compareTo(quantity) < 0) {
             throw new FerosException("Insufficient stock. Only " + inv.getQuantity() + " " + part.getName()
                     + " available. Enter a quantity ≤ " + inv.getQuantity() + " or reject this request.",
                     HttpStatus.BAD_REQUEST);
         }
 
-        inv.setQuantity(inv.getQuantity() - quantity);
+        inv.setQuantity(inv.getQuantity().subtract(quantity));
         inv.setLastUpdated(TimeUtil.nowIst());
         inventoryRepository.save(inv);
 
@@ -149,7 +149,7 @@ public class ConsumableRequestServiceImpl implements ConsumableRequestService {
                 .transactionType(StockTransactionType.OUT)
                 .quantity(quantity)
                 .unitCost(unitCost)
-                .totalCost(unitCost.multiply(BigDecimal.valueOf(quantity)))
+                .totalCost(unitCost.multiply(quantity))
                 .referenceType(StockReferenceType.CONSUMABLE)
                 .notes(request.getNotes() != null ? request.getNotes()
                         : "DEF issued to " + req.getVehicle().getRegistrationNumber())
@@ -157,7 +157,7 @@ public class ConsumableRequestServiceImpl implements ConsumableRequestService {
                 .build();
         transactionRepository.save(tx);
 
-        if (inv.getQuantity() <= part.getMinStockLevel()) {
+        if (inv.getQuantity().compareTo(BigDecimal.valueOf(part.getMinStockLevel())) <= 0) {
             notificationService.sendToRoles(req.getTenant(),
                     List.of(RoleName.STORE_KEEPER, RoleName.ADMIN),
                     NotificationType.LOW_STOCK,

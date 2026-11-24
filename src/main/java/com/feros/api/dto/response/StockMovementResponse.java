@@ -17,7 +17,7 @@ public class StockMovementResponse {
     private String partNumber;
     private String category;
     private String transactionType;
-    private Integer quantity;
+    private BigDecimal quantity;
     private BigDecimal unitCost;
     private BigDecimal totalCost;
     private String supplierName;

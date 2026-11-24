@@ -1,5 +1,7 @@
 package com.feros.api.dto.response;
 
+import java.math.BigDecimal;
+
 import com.feros.api.enums.ConsumableRequestStatus;
 import lombok.*;
 
@@ -17,7 +19,7 @@ public class ConsumableRequestResponse {
     private String vehicleRegistrationNumber;
     private Long sparePartId;
     private String sparePartName;
-    private Integer quantityIssued;
+    private BigDecimal quantityIssued;
     private Long requestedById;
     private String requestedByName;
     private Long approvedById;

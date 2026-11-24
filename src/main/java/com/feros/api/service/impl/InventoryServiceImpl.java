@@ -86,7 +86,7 @@ public class InventoryServiceImpl implements InventoryService {
         SparePartsInventory inv = SparePartsInventory.builder()
                 .tenant(tenant)
                 .sparePart(part)
-                .quantity(0)
+                .quantity(BigDecimal.ZERO)
                 .lastUpdated(TimeUtil.nowIst())
                 .build();
         inventoryRepository.save(inv);
@@ -149,14 +149,14 @@ public class InventoryServiceImpl implements InventoryService {
 
         // Update inventory balance
         SparePartsInventory inv = inventoryRepository.findByTenantIdAndSparePartId(tenantId, part.getId())
-                .orElseGet(() -> SparePartsInventory.builder().tenant(tenant).sparePart(part).quantity(0).build());
-        inv.setQuantity(inv.getQuantity() + request.getQuantity());
+                .orElseGet(() -> SparePartsInventory.builder().tenant(tenant).sparePart(part).quantity(BigDecimal.ZERO).build());
+        inv.setQuantity(inv.getQuantity().add(request.getQuantity()));
         inv.setLastUpdated(TimeUtil.nowIst());
         inventoryRepository.save(inv);
 
         // Record transaction
         BigDecimal unitCost = request.getUnitCost() != null ? request.getUnitCost() : BigDecimal.ZERO;
-        BigDecimal totalCost = unitCost.multiply(BigDecimal.valueOf(request.getQuantity()));
+        BigDecimal totalCost = unitCost.multiply(request.getQuantity());
         SparePartsTransaction tx = SparePartsTransaction.builder()
                 .tenant(tenant)
                 .sparePart(part)
@@ -185,11 +185,11 @@ public class InventoryServiceImpl implements InventoryService {
                 .orElseThrow(() -> new FerosException("Spare part not found", HttpStatus.NOT_FOUND));
 
         SparePartsInventory inv = inventoryRepository.findByTenantIdAndSparePartId(tenantId, part.getId())
-                .orElseGet(() -> SparePartsInventory.builder().tenant(tenant).sparePart(part).quantity(0).build());
+                .orElseGet(() -> SparePartsInventory.builder().tenant(tenant).sparePart(part).quantity(BigDecimal.ZERO).build());
 
-        int oldQty = inv.getQuantity();
-        int newQty = request.getNewQuantity();
-        int delta = newQty - oldQty;
+        BigDecimal oldQty = inv.getQuantity();
+        BigDecimal newQty = request.getNewQuantity();
+        BigDecimal delta = newQty.subtract(oldQty);
 
         inv.setQuantity(newQty);
         inv.setLastUpdated(TimeUtil.nowIst());
@@ -200,10 +200,10 @@ public class InventoryServiceImpl implements InventoryService {
         SparePartsTransaction tx = SparePartsTransaction.builder()
                 .tenant(tenant)
                 .sparePart(part)
-                .transactionType(delta >= 0 ? StockTransactionType.IN : StockTransactionType.OUT)
-                .quantity(Math.abs(delta))
+                .transactionType(delta.signum() >= 0 ? StockTransactionType.IN : StockTransactionType.OUT)
+                .quantity(delta.abs())
                 .unitCost(unitCost)
-                .totalCost(unitCost.multiply(BigDecimal.valueOf(Math.abs(delta))))
+                .totalCost(unitCost.multiply(delta.abs()))
                 .referenceType(StockReferenceType.ADJUSTMENT)
                 .notes("Admin adjustment: " + oldQty + " → " + newQty
                         + (request.getReason() != null ? " — " + request.getReason() : ""))
@@ -225,15 +225,15 @@ public class InventoryServiceImpl implements InventoryService {
         SparePartsInventory inv = inventoryRepository.findByTenantIdAndSparePartId(tenantId, part.getId())
                 .orElseThrow(() -> new FerosException("No inventory record found", HttpStatus.NOT_FOUND));
 
-        if (inv.getQuantity() < request.getQuantity())
+        if (inv.getQuantity().compareTo(request.getQuantity()) < 0)
             throw new FerosException("Insufficient stock. Available: " + inv.getQuantity(), HttpStatus.BAD_REQUEST);
 
-        inv.setQuantity(inv.getQuantity() - request.getQuantity());
+        inv.setQuantity(inv.getQuantity().subtract(request.getQuantity()));
         inv.setLastUpdated(TimeUtil.nowIst());
         inventoryRepository.save(inv);
 
         // Notify STORE_KEEPER + ADMIN if stock is at or below minimum level
-        if (inv.getQuantity() <= part.getMinStockLevel()) {
+        if (inv.getQuantity().compareTo(BigDecimal.valueOf(part.getMinStockLevel())) <= 0) {
             notificationService.sendToRoles(tenant,
                     java.util.Arrays.asList(RoleName.STORE_KEEPER, RoleName.ADMIN),
                     NotificationType.LOW_STOCK,
@@ -307,13 +307,13 @@ public class InventoryServiceImpl implements InventoryService {
             sp = servicePartRepository.save(sp);
 
             // Deduct stock
-            if (inv.getQuantity() < request.getQuantityRequested()) {
+            if (inv.getQuantity().compareTo(request.getQuantityRequested()) < 0) {
                 throw new FerosException(
                         "Insufficient stock. Only " + inv.getQuantity() + " " + part.getName()
                                 + " available. Enter a quantity \u2264 " + inv.getQuantity() + " or reject this request.",
                         HttpStatus.BAD_REQUEST);
             }
-            inv.setQuantity(inv.getQuantity() - request.getQuantityRequested());
+            inv.setQuantity(inv.getQuantity().subtract(request.getQuantityRequested()));
             inv.setLastUpdated(com.feros.api.util.TimeUtil.nowIst());
             inventoryRepository.save(inv);
 
@@ -323,7 +323,7 @@ public class InventoryServiceImpl implements InventoryService {
                             tenantId, part.getId(), StockReferenceType.PURCHASE)
                     .map(SparePartsTransaction::getUnitCost)
                     .orElse(BigDecimal.ZERO);
-            BigDecimal totalCostAuto = unitCostAuto.multiply(BigDecimal.valueOf(request.getQuantityRequested()));
+            BigDecimal totalCostAuto = unitCostAuto.multiply(request.getQuantityRequested());
             SparePartsTransaction tx = SparePartsTransaction.builder()
                     .tenant(service.getTenant())
                     .sparePart(part)
@@ -378,7 +378,7 @@ public class InventoryServiceImpl implements InventoryService {
             throw new FerosException("Only REQUESTED parts can be approved/rejected", HttpStatus.BAD_REQUEST);
 
         if (request.getStatus() == ServicePartStatus.APPROVED) {
-            int qtyApproved = request.getQuantityApproved() != null
+            BigDecimal qtyApproved = request.getQuantityApproved() != null
                     ? request.getQuantityApproved()
                     : sp.getQuantityRequested();
 
@@ -387,7 +387,7 @@ public class InventoryServiceImpl implements InventoryService {
                     .findByTenantIdAndSparePartId(tenantId, sp.getSparePart().getId())
                     .orElseThrow(() -> new FerosException("No inventory record found for this part", HttpStatus.NOT_FOUND));
 
-            if (inv.getQuantity() < qtyApproved) {
+            if (inv.getQuantity().compareTo(qtyApproved) < 0) {
                 throw new FerosException(
                         "Insufficient stock. Only " + inv.getQuantity() + " " + sp.getSparePart().getName()
                                 + " available. Enter a quantity \u2264 " + inv.getQuantity() + " or reject this request.",
@@ -400,7 +400,7 @@ public class InventoryServiceImpl implements InventoryService {
             sp.setApprovedAt(TimeUtil.nowIst());
 
             // Deduct stock
-            inv.setQuantity(inv.getQuantity() - qtyApproved);
+            inv.setQuantity(inv.getQuantity().subtract(qtyApproved));
             inv.setLastUpdated(TimeUtil.nowIst());
             inventoryRepository.save(inv);
 
@@ -410,7 +410,7 @@ public class InventoryServiceImpl implements InventoryService {
                             tenantId, sp.getSparePart().getId(), StockReferenceType.PURCHASE)
                     .map(SparePartsTransaction::getUnitCost)
                     .orElse(BigDecimal.ZERO);
-            BigDecimal totalCostApproved = unitCostApproved.multiply(BigDecimal.valueOf(qtyApproved));
+            BigDecimal totalCostApproved = unitCostApproved.multiply(qtyApproved);
             SparePartsTransaction tx = SparePartsTransaction.builder()
                     .tenant(sp.getService().getTenant())
                     .sparePart(sp.getSparePart())
@@ -426,7 +426,7 @@ public class InventoryServiceImpl implements InventoryService {
             transactionRepository.save(tx);
 
             // Notify STORE_KEEPER + ADMIN if stock is at or below minimum level
-            if (inv.getQuantity() <= sp.getSparePart().getMinStockLevel()) {
+            if (inv.getQuantity().compareTo(BigDecimal.valueOf(sp.getSparePart().getMinStockLevel())) <= 0) {
                 notificationService.sendToRoles(sp.getService().getTenant(),
                         java.util.Arrays.asList(RoleName.STORE_KEEPER, RoleName.ADMIN),
                         NotificationType.LOW_STOCK,
@@ -557,13 +557,13 @@ public class InventoryServiceImpl implements InventoryService {
                         .orElseThrow(() -> new FerosException("Spare part not found", HttpStatus.NOT_FOUND));
 
                 SparePartsInventory inv = inventoryRepository.findByTenantIdAndSparePartId(tenantId, part.getId())
-                        .orElseGet(() -> SparePartsInventory.builder().tenant(tenant).sparePart(part).quantity(0).build());
-                inv.setQuantity(inv.getQuantity() + item.getQuantity());
+                        .orElseGet(() -> SparePartsInventory.builder().tenant(tenant).sparePart(part).quantity(BigDecimal.ZERO).build());
+                inv.setQuantity(inv.getQuantity().add(item.getQuantity()));
                 inv.setLastUpdated(TimeUtil.nowIst());
                 inventoryRepository.save(inv);
 
                 BigDecimal unitCost = item.getUnitCost() != null ? item.getUnitCost() : BigDecimal.ZERO;
-                BigDecimal totalCost = unitCost.multiply(BigDecimal.valueOf(item.getQuantity()));
+                BigDecimal totalCost = unitCost.multiply(item.getQuantity());
 
                 String combinedNotes = Stream.of(request.getNotes(), item.getItemNotes())
                         .filter(s -> s != null && !s.isBlank())
@@ -638,7 +638,7 @@ public class InventoryServiceImpl implements InventoryService {
                     part = sparePartRepository.save(part);
 
                     SparePartsInventory inv = SparePartsInventory.builder()
-                            .tenant(tenant).sparePart(part).quantity(0).lastUpdated(TimeUtil.nowIst()).build();
+                            .tenant(tenant).sparePart(part).quantity(BigDecimal.ZERO).lastUpdated(TimeUtil.nowIst()).build();
                     inventoryRepository.save(inv);
                     successCount++;
                 } catch (Exception e) {
@@ -671,8 +671,8 @@ public class InventoryServiceImpl implements InventoryService {
                         errors.add("Row " + rowNum + ": Part name is required"); failureCount++; continue;
                     }
                     String partName = row[0].trim();
-                    int qty;
-                    try { qty = Integer.parseInt(row[1].trim()); if (qty < 1) throw new NumberFormatException(); }
+                    BigDecimal qty;
+                    try { qty = new BigDecimal(row[1].trim()); if (qty.compareTo(BigDecimal.ZERO) <= 0) throw new NumberFormatException(); }
                     catch (NumberFormatException e) { errors.add("Row " + rowNum + ": Invalid quantity"); failureCount++; continue; }
 
                     List<SparePart> matches = sparePartRepository.findByTenantIdAndIsActiveTrueOrderByNameAsc(tenantId)
@@ -691,15 +691,15 @@ public class InventoryServiceImpl implements InventoryService {
                     String notes        = row.length > 4 && !row[4].isBlank() ? row[4].trim() : null;
 
                     SparePartsInventory inv = inventoryRepository.findByTenantIdAndSparePartId(tenantId, part.getId())
-                            .orElseGet(() -> SparePartsInventory.builder().tenant(tenant).sparePart(part).quantity(0).build());
-                    inv.setQuantity(inv.getQuantity() + qty);
+                            .orElseGet(() -> SparePartsInventory.builder().tenant(tenant).sparePart(part).quantity(BigDecimal.ZERO).build());
+                    inv.setQuantity(inv.getQuantity().add(qty));
                     inv.setLastUpdated(TimeUtil.nowIst());
                     inventoryRepository.save(inv);
 
                     transactionRepository.save(SparePartsTransaction.builder()
                             .tenant(tenant).sparePart(part)
                             .transactionType(StockTransactionType.IN).quantity(qty)
-                            .unitCost(unitCost).totalCost(unitCost.multiply(BigDecimal.valueOf(qty)))
+                            .unitCost(unitCost).totalCost(unitCost.multiply(qty))
                             .referenceType(StockReferenceType.PURCHASE)
                             .supplierName(supplierName).notes(notes).createdBy(user).build());
                     successCount++;
@@ -747,7 +747,7 @@ public class InventoryServiceImpl implements InventoryService {
                 .unit(p.getUnit())
                 .quantity(inv.getQuantity())
                 .minStockLevel(p.getMinStockLevel())
-                .isLowStock(inv.getQuantity() <= p.getMinStockLevel())
+                .isLowStock(inv.getQuantity().compareTo(BigDecimal.valueOf(p.getMinStockLevel())) <= 0)
                 .lastUnitCost(lastUnitCost)
                 .build();
     }
@@ -759,10 +759,10 @@ public class InventoryServiceImpl implements InventoryService {
         if (task != null) {
             taskDisplayName = task.getTaskType() != null ? task.getTaskType().getName() : task.getCustomName();
         }
-        Integer availableStock = inventoryRepository
+        BigDecimal availableStock = inventoryRepository
                 .findByTenantIdAndSparePartId(svc.getTenant().getId(), sp.getSparePart().getId())
                 .map(SparePartsInventory::getQuantity)
-                .orElse(0);
+                .orElse(BigDecimal.ZERO);
         return ServicePartResponse.builder()
                 .id(sp.getId())
                 .serviceId(svc.getId())

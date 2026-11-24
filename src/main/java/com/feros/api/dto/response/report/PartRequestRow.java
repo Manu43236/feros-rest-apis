@@ -1,5 +1,7 @@
 package com.feros.api.dto.response.report;
 
+import java.math.BigDecimal;
+
 import lombok.*;
 
 import java.time.LocalDate;
@@ -13,8 +15,8 @@ public class PartRequestRow {
     private String partNumber;
     private String category;
     private String unit;
-    private int quantityRequested;
-    private int quantityApproved;
+    private BigDecimal quantityRequested;
+    private BigDecimal quantityApproved;
     private String vehicleRegistration;
     private String vehicleType;
     private String requestedBy;
