@@ -117,6 +117,22 @@ public class VehicleMaintenanceController {
         return ResponseEntity.ok(ApiResponse.success("Task added successfully", vehicleMaintenanceService.addTask(id, request)));
     }
 
+    @PutMapping("/{serviceId}/tasks/{taskId}/unassign")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'SERVICE_MANAGER')")
+    public ResponseEntity<ApiResponse<VehicleServiceResponse>> unassignTask(
+            @PathVariable Long serviceId, @PathVariable Long taskId) {
+        return ResponseEntity.ok(ApiResponse.success("Technician unassigned",
+                vehicleMaintenanceService.unassignTask(serviceId, taskId)));
+    }
+
+    @DeleteMapping("/{serviceId}/tasks/{taskId}")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'SERVICE_MANAGER')")
+    public ResponseEntity<ApiResponse<VehicleServiceResponse>> removeTask(
+            @PathVariable Long serviceId, @PathVariable Long taskId) {
+        return ResponseEntity.ok(ApiResponse.success("Task removed",
+                vehicleMaintenanceService.removeTask(serviceId, taskId)));
+    }
+
     @PutMapping("/{id}/charges")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'SERVICE_MANAGER')")
     public ResponseEntity<ApiResponse<VehicleServiceResponse>> updateCharges(

@@ -52,7 +52,9 @@ public interface EquipmentService {
 
     // Service tasks — technician assignment + add task (parity with vehicles)
     EquipmentServiceResponse assignTaskTechnician(Long equipmentId, Long serviceId, Long taskId, Long mechanicId);
+    EquipmentServiceResponse unassignTaskTechnician(Long equipmentId, Long serviceId, Long taskId);
     EquipmentServiceResponse addTaskToService(Long equipmentId, Long serviceId, com.feros.api.dto.request.EquipmentServiceTaskRequest request);
+    EquipmentServiceResponse removeTaskFromService(Long equipmentId, Long serviceId, Long taskId);
 
     // Cost + attachments + vendor items (parity with vehicles)
     EquipmentServiceResponse updateEstimatedCost(Long equipmentId, Long serviceId, java.math.BigDecimal estimatedCost);

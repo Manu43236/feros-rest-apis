@@ -276,6 +276,22 @@ public class EquipmentController {
                 equipmentService.addTaskToService(id, serviceId, request)));
     }
 
+    @PutMapping("/{id}/services/{serviceId}/tasks/{taskId}/unassign")
+    @PreAuthorize("hasAnyRole('ADMIN','OFFICE_STAFF','SERVICE_MANAGER')")
+    public ResponseEntity<ApiResponse<EquipmentServiceResponse>> unassignTaskTechnician(
+            @PathVariable Long id, @PathVariable Long serviceId, @PathVariable Long taskId) {
+        return ResponseEntity.ok(ApiResponse.success("Technician unassigned",
+                equipmentService.unassignTaskTechnician(id, serviceId, taskId)));
+    }
+
+    @DeleteMapping("/{id}/services/{serviceId}/tasks/{taskId}")
+    @PreAuthorize("hasAnyRole('ADMIN','OFFICE_STAFF','SERVICE_MANAGER')")
+    public ResponseEntity<ApiResponse<EquipmentServiceResponse>> removeTaskFromService(
+            @PathVariable Long id, @PathVariable Long serviceId, @PathVariable Long taskId) {
+        return ResponseEntity.ok(ApiResponse.success("Task removed",
+                equipmentService.removeTaskFromService(id, serviceId, taskId)));
+    }
+
     // ── Service cost + attachments + vendor items (parity with vehicles) ───────
 
     @PutMapping("/{id}/services/{serviceId}/charges")

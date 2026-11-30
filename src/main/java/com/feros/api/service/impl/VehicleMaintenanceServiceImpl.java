@@ -499,6 +499,63 @@ public class VehicleMaintenanceServiceImpl implements VehicleMaintenanceService 
     }
 
     @Override
+    @Transactional
+    public VehicleServiceResponse unassignTask(Long serviceId, Long taskId) {
+        Long tenantId = SecurityUtil.getCurrentTenantId();
+
+        VehicleService vs = vehicleServiceRepository
+                .findByIdAndTenantIdAndIsActiveTrue(serviceId, tenantId)
+                .orElseThrow(() -> new FerosException("Service record not found", HttpStatus.NOT_FOUND));
+
+        if (vs.getStatus() == ServiceStatus.COMPLETED) {
+            throw new FerosException("Cannot change assignments on a completed service", HttpStatus.BAD_REQUEST);
+        }
+
+        VehicleServiceTask task = vs.getTasks().stream()
+                .filter(t -> t.getId().equals(taskId))
+                .findFirst()
+                .orElseThrow(() -> new FerosException("Task not found", HttpStatus.NOT_FOUND));
+
+        if (task.getStatus() == ServiceTaskStatus.COMPLETED) {
+            throw new FerosException("Cannot unassign a completed task", HttpStatus.BAD_REQUEST);
+        }
+
+        task.setAssignedMechanic(null);
+        task.setStatus(ServiceTaskStatus.PENDING);
+        vehicleServiceTaskRepository.save(task);
+
+        return mapToResponse(vehicleServiceRepository.findById(vs.getId()).orElse(vs));
+    }
+
+    @Override
+    @Transactional
+    public VehicleServiceResponse removeTask(Long serviceId, Long taskId) {
+        Long tenantId = SecurityUtil.getCurrentTenantId();
+
+        VehicleService vs = vehicleServiceRepository
+                .findByIdAndTenantIdAndIsActiveTrue(serviceId, tenantId)
+                .orElseThrow(() -> new FerosException("Service record not found", HttpStatus.NOT_FOUND));
+
+        if (vs.getStatus() == ServiceStatus.COMPLETED) {
+            throw new FerosException("Cannot remove tasks from a completed service", HttpStatus.BAD_REQUEST);
+        }
+
+        VehicleServiceTask task = vs.getTasks().stream()
+                .filter(t -> t.getId().equals(taskId))
+                .findFirst()
+                .orElseThrow(() -> new FerosException("Task not found", HttpStatus.NOT_FOUND));
+
+        if (!servicePartRepository.findByServiceTaskIdOrderByCreatedAtDesc(taskId).isEmpty()) {
+            throw new FerosException("Remove the parts linked to this task before removing it", HttpStatus.BAD_REQUEST);
+        }
+
+        vs.getTasks().remove(task); // orphanRemoval deletes the row
+        vehicleServiceRepository.save(vs);
+
+        return mapToResponse(vehicleServiceRepository.findById(vs.getId()).orElse(vs));
+    }
+
+    @Override
     public void delete(Long id) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
         VehicleService vs = vehicleServiceRepository

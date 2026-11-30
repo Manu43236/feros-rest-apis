@@ -1129,6 +1129,55 @@ public class EquipmentServiceImpl implements EquipmentService {
         return toServiceResponse(record);
     }
 
+    @Override
+    @Transactional
+    public EquipmentServiceResponse unassignTaskTechnician(Long equipmentId, Long serviceId, Long taskId) {
+        Long tenantId = getTenantId();
+        EquipmentServiceRecord record = equipmentServiceRepository
+                .findByIdAndTenantIdAndIsActiveTrue(serviceId, tenantId)
+                .orElseThrow(() -> new FerosException("Service record not found", HttpStatus.NOT_FOUND));
+
+        if (record.getStatus() == ServiceStatus.COMPLETED)
+            throw new FerosException("Cannot change assignments on a completed service", HttpStatus.BAD_REQUEST);
+
+        EquipmentServiceTask task = record.getTasks().stream()
+                .filter(t -> t.getId().equals(taskId)).findFirst()
+                .orElseThrow(() -> new FerosException("Task not found", HttpStatus.NOT_FOUND));
+
+        if (task.getStatus() == ServiceTaskStatus.COMPLETED)
+            throw new FerosException("Cannot unassign a completed task", HttpStatus.BAD_REQUEST);
+
+        task.setAssignedMechanic(null);
+        task.setStatus(ServiceTaskStatus.PENDING);
+        equipmentServiceTaskRepository.save(task);
+
+        return toServiceResponse(record);
+    }
+
+    @Override
+    @Transactional
+    public EquipmentServiceResponse removeTaskFromService(Long equipmentId, Long serviceId, Long taskId) {
+        Long tenantId = getTenantId();
+        EquipmentServiceRecord record = equipmentServiceRepository
+                .findByIdAndTenantIdAndIsActiveTrue(serviceId, tenantId)
+                .orElseThrow(() -> new FerosException("Service record not found", HttpStatus.NOT_FOUND));
+
+        if (record.getStatus() == ServiceStatus.COMPLETED)
+            throw new FerosException("Cannot remove tasks from a completed service", HttpStatus.BAD_REQUEST);
+
+        EquipmentServiceTask task = record.getTasks().stream()
+                .filter(t -> t.getId().equals(taskId)).findFirst()
+                .orElseThrow(() -> new FerosException("Task not found", HttpStatus.NOT_FOUND));
+
+        if (!equipmentServicePartRepository.findByServiceTaskId(taskId).isEmpty())
+            throw new FerosException("Remove the parts linked to this task before removing it", HttpStatus.BAD_REQUEST);
+
+        record.getTasks().remove(task); // orphanRemoval deletes the row
+        equipmentServiceRepository.save(record);
+
+        return toServiceResponse(record);
+    }
+
     private EquipmentServicePartResponse toPartResponse(EquipmentServicePart p) {
         return EquipmentServicePartResponse.builder()
                 .id(p.getId())

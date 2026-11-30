@@ -31,7 +31,9 @@ public interface VehicleMaintenanceService {
     VehicleServiceResponse complete(Long id, CompleteServiceRequest request);
     VehicleServiceResponse completeTask(Long serviceId, Long taskId);
     VehicleServiceResponse assignTask(Long serviceId, Long taskId, Long mechanicId);
+    VehicleServiceResponse unassignTask(Long serviceId, Long taskId);
     VehicleServiceResponse addTask(Long serviceId, VehicleServiceTaskRequest request);
+    VehicleServiceResponse removeTask(Long serviceId, Long taskId);
     void delete(Long id);
 
     ServiceVendorItemResponse addVendorItem(Long serviceId, String description, java.math.BigDecimal cost);
