@@ -176,6 +176,44 @@ public class InventoryServiceImpl implements InventoryService {
 
     @Override
     @Transactional
+    public void editStockIn(Long transactionId, StockInEditRequest request) {
+        Long tenantId = getTenantId();
+
+        SparePartsTransaction tx = transactionRepository.findByIdAndTenantId(transactionId, tenantId)
+                .orElseThrow(() -> new FerosException("Stock entry not found", HttpStatus.NOT_FOUND));
+
+        if (tx.getTransactionType() != StockTransactionType.IN
+                || tx.getReferenceType() != StockReferenceType.PURCHASE) {
+            throw new FerosException("Only purchase stock-in entries can be edited", HttpStatus.BAD_REQUEST);
+        }
+
+        // Reconcile the running balance by the quantity delta (balance is stored, not derived)
+        SparePartsInventory inv = inventoryRepository.findByTenantIdAndSparePartId(tenantId, tx.getSparePart().getId())
+                .orElseThrow(() -> new FerosException("Stock record not found for this part", HttpStatus.NOT_FOUND));
+        BigDecimal delta = request.getQuantity().subtract(tx.getQuantity());
+        BigDecimal newBalance = inv.getQuantity().add(delta);
+        if (newBalance.signum() < 0) {
+            throw new FerosException("Cannot reduce quantity below what has already been issued/consumed. "
+                    + "Current on-hand " + inv.getQuantity() + " would become " + newBalance + ".",
+                    HttpStatus.BAD_REQUEST);
+        }
+        inv.setQuantity(newBalance);
+        inv.setLastUpdated(TimeUtil.nowIst());
+        inventoryRepository.save(inv);
+
+        BigDecimal unitCost = request.getUnitCost() != null ? request.getUnitCost() : BigDecimal.ZERO;
+        tx.setQuantity(request.getQuantity());
+        tx.setUnitCost(unitCost);
+        tx.setTotalCost(unitCost.multiply(request.getQuantity()));
+        tx.setSupplierName(request.getSupplierName());
+        tx.setInvoiceNo(request.getInvoiceNo());
+        tx.setInvoiceDate(request.getInvoiceDate());
+        tx.setNotes(request.getNotes());
+        transactionRepository.save(tx);
+    }
+
+    @Override
+    @Transactional
     public void adjustStock(Long sparePartId, StockAdjustRequest request) {
         Long tenantId = getTenantId();
         Tenant tenant = getTenant();

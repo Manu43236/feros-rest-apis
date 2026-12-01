@@ -73,6 +73,13 @@ public class InventoryController {
         return ResponseEntity.ok(ApiResponse.success("Stock added successfully", null));
     }
 
+    @PutMapping("/transactions/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN', 'OFFICE_STAFF', 'STORE_KEEPER')")
+    public ResponseEntity<ApiResponse<Void>> editStockIn(@PathVariable Long id, @Valid @RequestBody StockInEditRequest request) {
+        inventoryService.editStockIn(id, request);
+        return ResponseEntity.ok(ApiResponse.success("Stock entry updated successfully", null));
+    }
+
     @PostMapping("/stock-out")
     @PreAuthorize("hasAnyRole('ADMIN', 'STORE_KEEPER')")
     public ResponseEntity<ApiResponse<Void>> stockOut(@Valid @RequestBody StockOutRequest request) {

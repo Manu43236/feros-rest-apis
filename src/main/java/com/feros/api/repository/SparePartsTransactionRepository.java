@@ -11,6 +11,7 @@ import java.util.Optional;
 
 @Repository
 public interface SparePartsTransactionRepository extends JpaRepository<SparePartsTransaction, Long> {
+    Optional<SparePartsTransaction> findByIdAndTenantId(Long id, Long tenantId);
     List<SparePartsTransaction> findByTenantIdOrderByCreatedAtDesc(Long tenantId);
     List<SparePartsTransaction> findByTenantIdAndSparePartIdOrderByCreatedAtDesc(Long tenantId, Long sparePartId);
     List<SparePartsTransaction> findByTenantIdAndCreatedAtBetweenOrderByCreatedAtDesc(Long tenantId, LocalDateTime from, LocalDateTime to);

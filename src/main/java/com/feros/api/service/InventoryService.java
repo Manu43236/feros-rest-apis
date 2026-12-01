@@ -18,6 +18,7 @@ public interface InventoryService {
     // Stock
     List<StockItemResponse> getStock();
     void stockIn(StockInRequest request);
+    void editStockIn(Long transactionId, StockInEditRequest request);
     void stockOut(StockOutRequest request);
     void adjustStock(Long sparePartId, StockAdjustRequest request);
     BulkInvoiceStockInResponse bulkInvoiceStockIn(BulkInvoiceStockInRequest request);
