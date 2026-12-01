@@ -142,6 +142,15 @@ public class Order extends BaseEntity {
     @Column(name = "order_payment_status")
     private OrderPaymentStatus orderPaymentStatus = OrderPaymentStatus.UNPAID;
 
+    // Short-close: order completed below booked quantity by office/admin decision.
+    // Null → normal order. When set, value bills on delivered weight, not booked.
+    @Enumerated(EnumType.STRING)
+    @Column(name = "short_close_reason")
+    private com.feros.api.enums.OrderShortCloseReason shortCloseReason;
+
+    @Column(name = "short_close_note")
+    private String shortCloseNote;
+
     @Column(name = "special_instructions", columnDefinition = "TEXT")
     private String specialInstructions;
 

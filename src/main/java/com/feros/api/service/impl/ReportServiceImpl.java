@@ -1391,6 +1391,10 @@ public class ReportServiceImpl implements ReportService {
                 .totalFreightAmount(o.getTotalFreightAmount())
                 .orderStatus(o.getOrderStatus() != null ? o.getOrderStatus().name() : "—")
                 .orderPaymentStatus(o.getOrderPaymentStatus() != null ? o.getOrderPaymentStatus().name() : "—")
+                .shortfallWeight(o.getShortCloseReason() != null && o.getTotalWeight() != null
+                        ? o.getTotalWeight().subtract(o.getTotalWeightFulfilled() != null ? o.getTotalWeightFulfilled() : BigDecimal.ZERO)
+                        : null)
+                .shortCloseReason(o.getShortCloseReason() != null ? o.getShortCloseReason().name() : null)
                 .invoiceStatus(invoiced.contains(o.getId()) ? "INVOICED" : "NOT_INVOICED")
                 .advanceReceived(led != null ? led[0] : BigDecimal.ZERO)
                 .paidAmount(led != null ? led[1].subtract(led[0]) : BigDecimal.ZERO)
@@ -1518,10 +1522,14 @@ public class ReportServiceImpl implements ReportService {
                 .filter(o -> o.getOrderStatus() != OrderStatus.CANCELLED)
                 .map(o -> {
                     BigDecimal fulfilled = o.getTotalWeightFulfilled() != null ? o.getTotalWeightFulfilled() : BigDecimal.ZERO;
-                    BigDecimal pending = o.getTotalWeight().subtract(fulfilled).max(BigDecimal.ZERO);
-                    BigDecimal pct = o.getTotalWeight().compareTo(BigDecimal.ZERO) > 0
-                            ? fulfilled.multiply(BigDecimal.valueOf(100)).divide(o.getTotalWeight(), 1, java.math.RoundingMode.HALF_UP)
-                            : BigDecimal.ZERO;
+                    // Short-closed orders are complete by agreement — the undelivered balance is not "pending".
+                    boolean shortClosed = o.getShortCloseReason() != null;
+                    BigDecimal pending = shortClosed ? BigDecimal.ZERO
+                            : o.getTotalWeight().subtract(fulfilled).max(BigDecimal.ZERO);
+                    BigDecimal pct = shortClosed ? BigDecimal.valueOf(100)
+                            : (o.getTotalWeight().compareTo(BigDecimal.ZERO) > 0
+                                ? fulfilled.multiply(BigDecimal.valueOf(100)).divide(o.getTotalWeight(), 1, java.math.RoundingMode.HALF_UP)
+                                : BigDecimal.ZERO);
                     return WeightFulfillmentRow.builder()
                             .orderId(o.getId())
                             .orderNumber(o.getOrderNumber())

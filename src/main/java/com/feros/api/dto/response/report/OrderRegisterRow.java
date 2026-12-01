@@ -26,6 +26,8 @@ public class OrderRegisterRow {
     private BigDecimal totalFreightAmount;
     private String orderStatus;
     private String orderPaymentStatus;
+    private BigDecimal shortfallWeight;  // booked − delivered; the quantity not delivered
+    private String shortCloseReason;     // reason the balance was dropped (null = not short-closed)
     private String invoiceStatus;       // INVOICED / NOT_INVOICED
     private BigDecimal advanceReceived;  // advance received from party
     private BigDecimal paidAmount;       // payments received (excludes advance) = received − advance

@@ -68,6 +68,8 @@ public class OrderResponse {
 
     private OrderStatus orderStatus;
     private OrderPaymentStatus orderPaymentStatus;
+    private com.feros.api.enums.OrderShortCloseReason shortCloseReason;
+    private String shortCloseNote;
     private String specialInstructions;
     private String remarks;
 

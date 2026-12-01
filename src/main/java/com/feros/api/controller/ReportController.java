@@ -716,8 +716,8 @@ public class ReportController {
             @RequestParam(defaultValue = "csv") String format) {
         List<OrderRegisterRow> rows = reportService.getOrderRegister(startDate, endDate, status);
         String[] headers = {"Order No.", "Order Date", "Exp. Delivery", "Duration (days)", "Client", "Material",
-                "From", "To", "Total Wt (kg)", "Fulfilled Wt (kg)", "Freight Rate Type",
-                "Freight Rate", "Total Freight", "Status", "Payment Status", "Vehicles"};
+                "From", "To", "Total Wt (kg)", "Fulfilled Wt (kg)", "Shortfall Wt (kg)", "Short-close Reason",
+                "Freight Rate Type", "Freight Rate", "Total Freight", "Status", "Payment Status", "Vehicles"};
         List<String[]> data = rows.stream().map(r -> new String[]{
                 r.getOrderNumber(), r.getOrderDate().toString(),
                 r.getExpectedDeliveryDate() != null ? r.getExpectedDeliveryDate().toString() : "—",
@@ -725,6 +725,8 @@ public class ReportController {
                 r.getClientName(), r.getMaterialType(),
                 r.getFromCity() + ", " + r.getFromState(), r.getToCity() + ", " + r.getToState(),
                 safe(r.getTotalWeight()), safe(r.getTotalWeightFulfilled()),
+                r.getShortfallWeight() != null ? safe(r.getShortfallWeight()) : "—",
+                r.getShortCloseReason() != null ? r.getShortCloseReason() : "—",
                 r.getFreightRateType(), safe(r.getFreightRate()), safe(r.getTotalFreightAmount()),
                 r.getOrderStatus(), r.getOrderPaymentStatus(), String.valueOf(r.getVehicleCount())
         }).toList();

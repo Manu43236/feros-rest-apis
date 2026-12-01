@@ -169,6 +169,15 @@ public class OrderController {
                 "Order status updated successfully", orderService.updateOrderStatus(id, status)));
     }
 
+    @PostMapping("/{id}/short-close")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'OFFICE_STAFF')")
+    public ResponseEntity<ApiResponse<OrderResponse>> shortCloseOrder(
+            @PathVariable Long id,
+            @Valid @RequestBody com.feros.api.dto.request.OrderShortCloseRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Order short-closed successfully", orderService.shortCloseOrder(id, request)));
+    }
+
     @PatchMapping("/{id}/force-deliver")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'SUPERVISOR')")
     public ResponseEntity<ApiResponse<OrderResponse>> forceDeliverOrder(@PathVariable Long id) {

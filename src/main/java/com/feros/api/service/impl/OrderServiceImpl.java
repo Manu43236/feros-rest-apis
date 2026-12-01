@@ -333,6 +333,44 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional
+    public OrderResponse shortCloseOrder(Long id, com.feros.api.dto.request.OrderShortCloseRequest request) {
+        Order order = orderRepository
+                .findByIdAndTenantIdAndIsActiveTrue(id, getCurrentTenantId())
+                .orElseThrow(() -> new FerosException("Order not found", HttpStatus.NOT_FOUND));
+
+        if (order.getOrderStatus() == OrderStatus.CANCELLED || order.getOrderStatus() == OrderStatus.COMPLETED) {
+            throw new FerosException("Order is already " + order.getOrderStatus(), HttpStatus.BAD_REQUEST);
+        }
+
+        BigDecimal booked = order.getTotalWeight() != null ? order.getTotalWeight() : BigDecimal.ZERO;
+        BigDecimal delivered = order.getTotalWeightFulfilled() != null ? order.getTotalWeightFulfilled() : BigDecimal.ZERO;
+        if (delivered.compareTo(booked) >= 0) {
+            throw new FerosException("Nothing to short-close — delivered quantity meets the booked quantity. Use Complete instead.",
+                    HttpStatus.BAD_REQUEST);
+        }
+
+        // Same guard as COMPLETED: no LR may still be mid-trip.
+        List<com.feros.api.entity.Lr> activeLrs = lrRepository.findByOrderIdAndIsActiveTrue(id);
+        boolean hasInTransitLr = activeLrs.stream().anyMatch(lr ->
+                lr.getLrStatus() == com.feros.api.enums.LrStatus.IN_TRANSIT
+                || lr.getLrStatus() == com.feros.api.enums.LrStatus.WEIGHT_LOADED
+                || lr.getLrStatus() == com.feros.api.enums.LrStatus.CREATED);
+        if (hasInTransitLr) {
+            throw new FerosException(
+                    "Cannot short-close — one or more LRs are still in transit or not yet delivered",
+                    HttpStatus.BAD_REQUEST);
+        }
+
+        order.setShortCloseReason(request.getReason());
+        order.setShortCloseNote(request.getNote());
+        order.setOrderStatus(OrderStatus.COMPLETED);
+        // Value now bills on delivered weight (computeOrderValue honours shortCloseReason).
+        order.setTotalFreightAmount(computeOrderValue(order));
+        return mapToOrderResponse(orderRepository.save(order));
+    }
+
+    @Override
+    @Transactional
     public OrderResponse forceDeliverOrder(Long id) {
         Order order = orderRepository
                 .findByIdAndTenantIdAndIsActiveTrue(id, getCurrentTenantId())
@@ -1093,7 +1131,10 @@ public class OrderServiceImpl implements OrderService {
         BigDecimal rate = o.getFreightRate() != null ? o.getFreightRate() : BigDecimal.ZERO;
         FreightRateType type = o.getFreightRateType();
         if (type == FreightRateType.PER_TON) {
-            BigDecimal w = o.getTotalWeight() != null ? o.getTotalWeight() : BigDecimal.ZERO;
+            // Short-closed orders bill on what was actually delivered, not the booked quantity.
+            BigDecimal w = (o.getShortCloseReason() != null && o.getTotalWeightFulfilled() != null)
+                    ? o.getTotalWeightFulfilled()
+                    : (o.getTotalWeight() != null ? o.getTotalWeight() : BigDecimal.ZERO);
             return rate.multiply(w);
         }
         if (type == FreightRateType.PER_KM) {
@@ -1309,6 +1350,8 @@ public class OrderServiceImpl implements OrderService {
                 .totalFreightAmount(computeOrderValue(o))
                 .orderStatus(o.getOrderStatus())
                 .orderPaymentStatus(o.getOrderPaymentStatus())
+                .shortCloseReason(o.getShortCloseReason())
+                .shortCloseNote(o.getShortCloseNote())
                 .specialInstructions(o.getSpecialInstructions())
                 .remarks(o.getRemarks())
                 .createdById(o.getCreatedBy().getId())
