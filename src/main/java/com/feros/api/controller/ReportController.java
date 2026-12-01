@@ -940,17 +940,19 @@ public class ReportController {
     @GetMapping("/trips/client-summary")
     public ResponseEntity<ApiResponse<List<ClientTripSummaryRow>>> getClientTripSummary(
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate startDate,
-            @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate endDate) {
+            @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate endDate,
+            @RequestParam(required = false) TripScope scope) {
         return ResponseEntity.ok(ApiResponse.success(
-                "Client trip summary fetched", reportService.getClientTripSummary(startDate, endDate)));
+                "Client trip summary fetched", reportService.getClientTripSummary(startDate, endDate, scope)));
     }
 
     @GetMapping("/trips/client-summary/export")
     public ResponseEntity<byte[]> exportClientTripSummary(
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate startDate,
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate endDate,
+            @RequestParam(required = false) TripScope scope,
             @RequestParam(defaultValue = "csv") String format) {
-        List<ClientTripSummaryRow> rows = reportService.getClientTripSummary(startDate, endDate);
+        List<ClientTripSummaryRow> rows = reportService.getClientTripSummary(startDate, endDate, scope);
         String[] headers = {"Client", "Total Trips", "Completed", "In Transit", "Cancelled",
                 "Invoices Completed", "Invoices Pending",
                 "Total Alloc. Wt (kg)", "Total Loaded Wt (kg)", "Total Delivered Wt (kg)"};

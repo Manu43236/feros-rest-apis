@@ -52,7 +52,7 @@ List<FuelMileageRow> getFuelMileage(LocalDate startDate, LocalDate endDate);
 
     List<VehicleTripSummaryRow> getVehicleTripSummary(LocalDate startDate, LocalDate endDate);
 
-    List<ClientTripSummaryRow> getClientTripSummary(LocalDate startDate, LocalDate endDate);
+    List<ClientTripSummaryRow> getClientTripSummary(LocalDate startDate, LocalDate endDate, TripScope scope);
 
     List<OrderRegisterRow> getOrderRegister(LocalDate startDate, LocalDate endDate, String status);
 

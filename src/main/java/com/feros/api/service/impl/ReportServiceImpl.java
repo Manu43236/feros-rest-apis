@@ -1626,9 +1626,14 @@ public class ReportServiceImpl implements ReportService {
 
     @Override
     @Transactional(readOnly = true)
-    public List<ClientTripSummaryRow> getClientTripSummary(LocalDate startDate, LocalDate endDate) {
+    public List<ClientTripSummaryRow> getClientTripSummary(LocalDate startDate, LocalDate endDate, TripScope scope) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
         List<Lr> lrs = lrRepository.findByTenantIdAndDateRange(tenantId, startDate, endDate);
+
+        if (scope != null) {
+            boolean local = scope == TripScope.INTRA_STATE;
+            lrs = lrs.stream().filter(l -> isLocalTrip(l) == local).toList();
+        }
 
         Map<Long, List<Lr>> byClient = lrs.stream()
                 .collect(Collectors.groupingBy(l -> l.getOrder().getClient().getId()));
@@ -1663,6 +1668,13 @@ public class ReportServiceImpl implements ReportService {
                     .totalDeliveredWeight(cLrs.stream().map(Lr::getDeliveredWeight).filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add))
                     .build();
         }).sorted(Comparator.comparing(ClientTripSummaryRow::getClientName)).toList();
+    }
+
+    // Local (intra-state) when the order's source & destination states are both known and equal; otherwise out-station.
+    private boolean isLocalTrip(Lr l) {
+        com.feros.api.entity.Order o = l.getOrder();
+        return o.getSourceState() != null && o.getDestinationState() != null
+                && Objects.equals(o.getSourceState().getId(), o.getDestinationState().getId());
     }
 
     private DelayedDeliveryRow buildDelayedRow(Lr l, long days) {

@@ -36,3 +36,4 @@ INSERT IGNORE INTO units (name, is_active, created_at, updated_at) VALUES
 ('Kilogram',     1, NOW(), NOW()),
 ('Quintal',      1, NOW(), NOW()),
 ('Metric Ton',   1, NOW(), NOW());
+pa
