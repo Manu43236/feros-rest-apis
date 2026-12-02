@@ -2930,20 +2930,10 @@ public class ReportServiceImpl implements ReportService {
                 .collect(Collectors.groupingBy(StaffVehicleDayCost::vehicleId,
                         Collectors.reducing(BigDecimal.ZERO, StaffVehicleDayCost::dailyPay, BigDecimal::add)));
 
-        // Union of every vehicle that touched any bucket, then resolve its type/body type
-        Set<Long> allVehicleIds = new java.util.HashSet<>();
-        allVehicleIds.addAll(revenueByVehicle.keySet());
-        allVehicleIds.addAll(tripExpByVehicle.keySet());
-        allVehicleIds.addAll(fuelByVehicle.keySet());
-        allVehicleIds.addAll(sparesByVehicle.keySet());
-        allVehicleIds.addAll(serviceByVehicle.keySet());
-        allVehicleIds.addAll(docByVehicle.keySet());
-        allVehicleIds.addAll(tyreCostByVehicle.keySet());
-        allVehicleIds.addAll(salaryByVehicle.keySet());
-        if (allVehicleIds.isEmpty()) return List.of();
-        Map<Long, Vehicle> vehicleById = vehicleRepository.findByTenantId(tenantId).stream()
-                .filter(v -> allVehicleIds.contains(v.getId()))
+        // Every active vehicle shows its category, even with zero activity in the range
+        Map<Long, Vehicle> vehicleById = vehicleRepository.findByTenantIdAndIsActiveTrue(tenantId).stream()
                 .collect(Collectors.toMap(Vehicle::getId, v -> v));
+        if (vehicleById.isEmpty()) return List.of();
 
         class Acc {
             String tyreType; String vehicleType; Integer tyreCount; int count;
