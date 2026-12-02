@@ -370,6 +370,14 @@ public class ReportController {
                 "Fleet status fetched", reportService.getFleetStatus(reportDate)));
     }
 
+    @GetMapping("/vehicles/fleet-utilization")
+    public ResponseEntity<ApiResponse<List<FleetUtilizationRow>>> getFleetUtilization(
+            @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate start,
+            @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate end) {
+        return ResponseEntity.ok(ApiResponse.success(
+                "Fleet utilization fetched", reportService.getFleetUtilization(start, end)));
+    }
+
     @GetMapping("/vehicles/fleet-status/export")
     public ResponseEntity<byte[]> exportFleetStatus(
             @RequestParam(required = false) @DateTimeFormat(pattern = DATE_FORMAT) LocalDate date,

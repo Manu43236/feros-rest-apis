@@ -370,6 +370,44 @@ public class ReportServiceImpl implements ReportService {
                 .toList();
     }
 
+    // Per-vehicle busy-day count over a date range (powers the Fleet Status Summary).
+    // ponytail: busy == days a trip was in progress; "assigned-but-not-loaded" days aren't
+    // date-tracked, so they're not counted — add that bucket only if the office asks for it.
+    @Override
+    @Transactional(readOnly = true)
+    public List<FleetUtilizationRow> getFleetUtilization(LocalDate start, LocalDate end) {
+        Long tenantId = SecurityUtil.getCurrentTenantId();
+        int totalDays = (int) (end.toEpochDay() - start.toEpochDay() + 1);
+
+        Map<Long, java.util.Set<LocalDate>> busyByVehicle = new HashMap<>();
+        for (var l : lrRepository.findOnTripBetween(tenantId, start.atStartOfDay(), end.atTime(LocalTime.MAX))) {
+            Long vid = l.getVehicleAllocation().getVehicle().getId();
+            LocalDate from = l.getLoadedAt().toLocalDate();
+            if (from.isBefore(start)) from = start;
+            LocalDate to = l.getDeliveredAt() != null ? l.getDeliveredAt().toLocalDate() : end;
+            if (to.isAfter(end)) to = end;
+            java.util.Set<LocalDate> days = busyByVehicle.computeIfAbsent(vid, k -> new java.util.HashSet<>());
+            for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) days.add(d);
+        }
+
+        return vehicleRepository.findByTenantIdAndIsActiveTrue(tenantId).stream()
+                .sorted(BY_VEHICLE_TYPE)
+                .map(v -> {
+                    String vtName = v.getVehicleType() != null ? v.getVehicleType().getName() : "—";
+                    String btName = v.getVehicleBodyType() != null ? v.getVehicleBodyType().getName() : vtName;
+                    int busy = busyByVehicle.getOrDefault(v.getId(), java.util.Set.of()).size();
+                    return FleetUtilizationRow.builder()
+                            .vehicleId(v.getId())
+                            .registrationNumber(v.getRegistrationNumber())
+                            .vehicleType(vtName)
+                            .vehicleBodyType(btName)
+                            .totalDays(totalDays)
+                            .busyDays(Math.min(busy, totalDays))
+                            .build();
+                })
+                .toList();
+    }
+
     // ── 2. Fuel & Mileage ─────────────────────────────────────────────────────
 
     @Override

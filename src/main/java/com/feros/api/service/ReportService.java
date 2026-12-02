@@ -30,6 +30,8 @@ public interface ReportService {
 
     List<FleetStatusRow> getFleetStatus(LocalDate date);
 
+    List<FleetUtilizationRow> getFleetUtilization(LocalDate start, LocalDate end);
+
 List<FuelMileageRow> getFuelMileage(LocalDate startDate, LocalDate endDate);
 
     List<BreakdownReportRow> getBreakdowns(LocalDate startDate, LocalDate endDate);
