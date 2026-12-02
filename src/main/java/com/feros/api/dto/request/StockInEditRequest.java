@@ -22,5 +22,6 @@ public class StockInEditRequest {
     private String supplierName;
     private String invoiceNo;
     private LocalDate invoiceDate;
+    private LocalDate receivedDate; // stock entry date (maps to transaction createdAt) — allows backdating
     private String notes;
 }

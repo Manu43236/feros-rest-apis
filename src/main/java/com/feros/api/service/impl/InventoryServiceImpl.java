@@ -208,6 +208,9 @@ public class InventoryServiceImpl implements InventoryService {
         tx.setSupplierName(request.getSupplierName());
         tx.setInvoiceNo(request.getInvoiceNo());
         tx.setInvoiceDate(request.getInvoiceDate());
+        if (request.getReceivedDate() != null) {
+            tx.setCreatedAt(request.getReceivedDate().atStartOfDay());
+        }
         tx.setNotes(request.getNotes());
         transactionRepository.save(tx);
     }
