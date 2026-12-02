@@ -25,6 +25,10 @@ public interface InvoiceLrRepository extends JpaRepository<InvoiceLr, Long> {
     @Query("SELECT DISTINCT il.order.id FROM InvoiceLr il WHERE il.order.id IN :orderIds AND il.isActive = true")
     List<Long> findInvoicedOrderIds(@Param("orderIds") List<Long> orderIds);
 
+    /** [orderId, invoicedLrCount] (distinct LRs) for the given orders — for billing-completion checks. */
+    @Query("SELECT il.order.id, COUNT(DISTINCT il.lr.id) FROM InvoiceLr il WHERE il.order.id IN :orderIds AND il.isActive = true GROUP BY il.order.id")
+    List<Object[]> countInvoicedLrsByOrderIds(@Param("orderIds") List<Long> orderIds);
+
     @Query("SELECT il FROM InvoiceLr il WHERE il.tenant.id = :tenantId AND il.isActive = true AND il.invoice.invoiceDate BETWEEN :from AND :to")
     List<InvoiceLr> findByTenantIdAndInvoiceDateRange(@Param("tenantId") Long tenantId, @Param("from") LocalDate from, @Param("to") LocalDate to);
 

@@ -18,4 +18,8 @@ public class OrderClientSummaryRow {
     private BigDecimal totalWeightFulfilled;
     private BigDecimal totalFreightAmount;
     private BigDecimal balance;   // outstanding across the client's orders
+    private int billingPendingOrders;    // completed orders with ≥1 LR not yet invoiced
+    private int billingCompletedOrders;  // orders where every LR is invoiced
+    private BigDecimal collection;        // advances + payments received across the client's orders
+    private BigDecimal pendingValue;      // order value − collection (non-cancelled orders)
 }

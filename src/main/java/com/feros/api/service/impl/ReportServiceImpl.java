@@ -1350,6 +1350,13 @@ public class ReportServiceImpl implements ReportService {
         return m;
     }
 
+    /** Collapse [id, count] rows from a grouped COUNT query into an id→count map. */
+    private static Map<Long, Long> countMap(List<Object[]> rows) {
+        Map<Long, Long> m = new java.util.HashMap<>();
+        for (Object[] r : rows) m.put((Long) r[0], ((Number) r[1]).longValue());
+        return m;
+    }
+
     /** Balance pending for an order = value − received − deductions. value = persisted totalFreightAmount. */
     private static BigDecimal orderBalance(com.feros.api.entity.Order o, BigDecimal[] ledger) {
         BigDecimal value = o.getTotalFreightAmount() != null ? o.getTotalFreightAmount() : BigDecimal.ZERO;
@@ -1451,7 +1458,11 @@ public class ReportServiceImpl implements ReportService {
         List<com.feros.api.entity.Order> all = orderRepository.findByTenantIdAndDateRange(tenantId, startDate, endDate);
         Map<Long, List<com.feros.api.entity.Order>> byClient = all.stream()
                 .collect(Collectors.groupingBy(o -> o.getClient().getId()));
-        Map<Long, BigDecimal[]> ledger = ledgerByOrder(all.stream().map(com.feros.api.entity.Order::getId).toList());
+        List<Long> orderIds = all.stream().map(com.feros.api.entity.Order::getId).toList();
+        Map<Long, BigDecimal[]> ledger = ledgerByOrder(orderIds);
+        // Per-order LR billing status: an order is "billing completed" when every active LR is invoiced.
+        Map<Long, Long> totalLrs = countMap(orderIds.isEmpty() ? List.of() : lrRepository.countActiveByOrderIds(orderIds));
+        Map<Long, Long> invoicedLrs = countMap(orderIds.isEmpty() ? List.of() : invoiceLrRepository.countInvoicedLrsByOrderIds(orderIds));
 
         return byClient.entrySet().stream().map(entry -> {
             List<com.feros.api.entity.Order> orders = entry.getValue();
@@ -1469,6 +1480,29 @@ public class ReportServiceImpl implements ReportService {
                     .balance(orders.stream()
                             .filter(o -> o.getOrderStatus() != OrderStatus.CANCELLED)
                             .map(o -> orderBalance(o, ledger.get(o.getId())))
+                            .reduce(BigDecimal.ZERO, BigDecimal::add))
+                    .billingCompletedOrders((int) orders.stream()
+                            .filter(o -> totalLrs.getOrDefault(o.getId(), 0L) > 0
+                                    && invoicedLrs.getOrDefault(o.getId(), 0L) >= totalLrs.get(o.getId()))
+                            .count())
+                    .billingPendingOrders((int) orders.stream()
+                            .filter(o -> o.getOrderStatus() == OrderStatus.COMPLETED || o.getOrderStatus() == OrderStatus.DELIVERED)
+                            .filter(o -> totalLrs.getOrDefault(o.getId(), 0L) > 0
+                                    && invoicedLrs.getOrDefault(o.getId(), 0L) < totalLrs.get(o.getId()))
+                            .count())
+                    .collection(orders.stream()
+                            .filter(o -> o.getOrderStatus() != OrderStatus.CANCELLED)
+                            .map(o -> ledger.get(o.getId()))
+                            .filter(Objects::nonNull)
+                            .map(l -> l[1])
+                            .reduce(BigDecimal.ZERO, BigDecimal::add))
+                    .pendingValue(orders.stream()
+                            .filter(o -> o.getOrderStatus() != OrderStatus.CANCELLED)
+                            .map(o -> {
+                                BigDecimal value = o.getTotalFreightAmount() != null ? o.getTotalFreightAmount() : BigDecimal.ZERO;
+                                BigDecimal[] l = ledger.get(o.getId());
+                                return l == null ? value : value.subtract(l[1]);
+                            })
                             .reduce(BigDecimal.ZERO, BigDecimal::add))
                     .build();
         }).sorted(Comparator.comparing(OrderClientSummaryRow::getClientName)).toList();

@@ -39,6 +39,10 @@ public interface LrRepository extends JpaRepository<Lr, Long> {
     java.util.Optional<Lr> findByVehicleAllocationId(Long vehicleAllocationId);
     List<Lr> findAllByVehicleAllocationId(Long vehicleAllocationId);
     List<Lr> findByOrderIdAndIsActiveTrue(Long orderId);
+
+    /** [orderId, activeLrCount] for the given orders — for billing-completion checks. */
+    @Query("SELECT l.order.id, COUNT(l) FROM Lr l WHERE l.order.id IN :orderIds AND l.isActive = true GROUP BY l.order.id")
+    List<Object[]> countActiveByOrderIds(@Param("orderIds") List<Long> orderIds);
     List<Lr> findByTenantIdAndCreatedByIdAndIsActiveTrue(Long tenantId, Long createdById);
     @Query("SELECT l FROM Lr l WHERE l.tenant.id = :tenantId AND l.isActive = true AND l.lrDate BETWEEN :from AND :to ORDER BY l.lrDate DESC")
     List<Lr> findByTenantIdAndDateRange(@Param("tenantId") Long tenantId, @Param("from") LocalDate from, @Param("to") LocalDate to);
