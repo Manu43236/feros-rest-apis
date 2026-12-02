@@ -370,42 +370,108 @@ public class ReportServiceImpl implements ReportService {
                 .toList();
     }
 
-    // Per-vehicle busy-day count over a date range (powers the Fleet Status Summary).
-    // ponytail: busy == days a trip was in progress; "assigned-but-not-loaded" days aren't
-    // date-tracked, so they're not counted — add that bucket only if the office asks for it.
+    // Per-vehicle day-bucketing over a date range (powers the Fleet Status Summary).
+    // Each vehicle-day lands in exactly one bucket using the same precedence as the Detail
+    // historical view: Breakdown/In-service > In-transit > On-Lease > Assigned > Available.
+    // ponytail: "Assigned" (booked but not loaded) has no date history, so it's detected only
+    // from the LIVE status on today's slice; on past days such vehicles fall into Available.
+    // Add a daily snapshot table only if that approximation starts misleading the office.
     @Override
     @Transactional(readOnly = true)
     public List<FleetUtilizationRow> getFleetUtilization(LocalDate start, LocalDate end) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
         int totalDays = (int) (end.toEpochDay() - start.toEpochDay() + 1);
+        LocalDateTime startDt = start.atStartOfDay();
+        LocalDateTime endDt = end.atTime(LocalTime.MAX);
 
-        Map<Long, java.util.Set<LocalDate>> busyByVehicle = new HashMap<>();
-        for (var l : lrRepository.findOnTripBetween(tenantId, start.atStartOfDay(), end.atTime(LocalTime.MAX))) {
-            Long vid = l.getVehicleAllocation().getVehicle().getId();
-            LocalDate from = l.getLoadedAt().toLocalDate();
-            if (from.isBefore(start)) from = start;
-            LocalDate to = l.getDeliveredAt() != null ? l.getDeliveredAt().toLocalDate() : end;
-            if (to.isAfter(end)) to = end;
-            java.util.Set<LocalDate> days = busyByVehicle.computeIfAbsent(vid, k -> new java.util.HashSet<>());
-            for (LocalDate d = from; !d.isAfter(to); d = d.plusDays(1)) days.add(d);
+        // Per-vehicle day-sets for each state, clamped to [start, end].
+        Map<Long, java.util.Set<LocalDate>> tripDays = new HashMap<>();
+        for (var l : lrRepository.findOnTripBetween(tenantId, startDt, endDt)) {
+            addDays(tripDays, l.getVehicleAllocation().getVehicle().getId(),
+                    l.getLoadedAt().toLocalDate(),
+                    l.getDeliveredAt() != null ? l.getDeliveredAt().toLocalDate() : end, start, end);
+        }
+        Map<Long, java.util.Set<LocalDate>> breakdownDays = new HashMap<>();
+        for (var b : breakdownRepository.findActiveOn(tenantId, startDt, endDt)) {
+            addDays(breakdownDays, b.getVehicle().getId(),
+                    b.getBreakdownDate().toLocalDate(),
+                    b.getResolvedAt() != null ? b.getResolvedAt().toLocalDate() : end, start, end);
+        }
+        for (VehicleService s : vehicleServiceRepository.findActiveInRange(tenantId, start, end)) {
+            addDays(breakdownDays, s.getVehicle().getId(), s.getServiceDate(),
+                    s.getCompletedDate() != null ? s.getCompletedDate() : end, start, end);
+        }
+        Map<Long, java.util.Set<LocalDate>> leaseDays = new HashMap<>();
+        for (var sp : buildLeaseDriverSpans(tenantId, start, end))
+            addDays(leaseDays, sp.vehicleId(), sp.from(), sp.to() != null ? sp.to() : end, start, end);
+        for (var sp : buildLeaseCleanerSpans(tenantId, start, end))
+            addDays(leaseDays, sp.vehicleId(), sp.from(), sp.to() != null ? sp.to() : end, start, end);
+        for (var a : leaseShiftAssignmentRepository.findOverlappingByTenantId(tenantId, start, end)) {
+            if (a.getLeaseVehicleAssignment().getLease().getStatus() != com.feros.api.enums.LeaseStatus.CLOSED) {
+                LocalDate d = a.getWorkDate();
+                if (!d.isBefore(start) && !d.isAfter(end))
+                    leaseDays.computeIfAbsent(a.getLeaseVehicleAssignment().getVehicle().getId(),
+                            k -> new java.util.HashSet<>()).add(d);
+            }
         }
 
-        return vehicleRepository.findByTenantIdAndIsActiveTrue(tenantId).stream()
+        List<Vehicle> vehicles = vehicleRepository.findByTenantIdAndIsActiveTrue(tenantId);
+
+        // Assigned is live-only: flag vehicles whose current status is ASSIGNED, applied to today's slice.
+        LocalDate today = TimeUtil.today();
+        boolean rangeIncludesToday = !today.isBefore(start) && !today.isAfter(end);
+        java.util.Set<Long> assignedToday = new java.util.HashSet<>();
+        if (rangeIncludesToday) {
+            for (Vehicle v : vehicles) {
+                if (v.getCurrentStatus() != null
+                        && "ASSIGNED".equals(v.getCurrentStatus().getStatusType().name()))
+                    assignedToday.add(v.getId());
+            }
+        }
+
+        return vehicles.stream()
                 .sorted(BY_VEHICLE_TYPE)
                 .map(v -> {
+                    Long id = v.getId();
+                    int assigned = 0, inTransit = 0, breakdown = 0, onLease = 0, available = 0;
+                    for (LocalDate d = start; !d.isAfter(end); d = d.plusDays(1)) {
+                        if (has(breakdownDays, id, d)) breakdown++;
+                        else if (has(tripDays, id, d)) inTransit++;
+                        else if (has(leaseDays, id, d)) onLease++;
+                        else if (d.equals(today) && assignedToday.contains(id)) assigned++;
+                        else available++;
+                    }
                     String vtName = v.getVehicleType() != null ? v.getVehicleType().getName() : "—";
                     String btName = v.getVehicleBodyType() != null ? v.getVehicleBodyType().getName() : vtName;
-                    int busy = busyByVehicle.getOrDefault(v.getId(), java.util.Set.of()).size();
                     return FleetUtilizationRow.builder()
-                            .vehicleId(v.getId())
+                            .vehicleId(id)
                             .registrationNumber(v.getRegistrationNumber())
                             .vehicleType(vtName)
                             .vehicleBodyType(btName)
                             .totalDays(totalDays)
-                            .busyDays(Math.min(busy, totalDays))
+                            .assignedDays(assigned)
+                            .inTransitDays(inTransit)
+                            .breakdownDays(breakdown)
+                            .onLeaseDays(onLease)
+                            .availableDays(available)
                             .build();
                 })
                 .toList();
+    }
+
+    // Add every day in [from, to] (clamped to [start, end]) to the vehicle's day-set.
+    private static void addDays(Map<Long, java.util.Set<LocalDate>> map, Long id,
+                                LocalDate from, LocalDate to, LocalDate start, LocalDate end) {
+        LocalDate f = from.isBefore(start) ? start : from;
+        LocalDate t = to.isAfter(end) ? end : to;
+        if (t.isBefore(f)) return;
+        java.util.Set<LocalDate> set = map.computeIfAbsent(id, k -> new java.util.HashSet<>());
+        for (LocalDate d = f; !d.isAfter(t); d = d.plusDays(1)) set.add(d);
+    }
+
+    private static boolean has(Map<Long, java.util.Set<LocalDate>> map, Long id, LocalDate d) {
+        java.util.Set<LocalDate> s = map.get(id);
+        return s != null && s.contains(d);
     }
 
     // ── 2. Fuel & Mileage ─────────────────────────────────────────────────────

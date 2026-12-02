@@ -42,6 +42,13 @@ public interface VehicleServiceRepository extends JpaRepository<VehicleService, 
            "AND (s.completedDate IS NULL OR s.completedDate >= :date)")
     List<VehicleService> findActiveOn(@Param("tenantId") Long tenantId, @Param("date") LocalDate date);
 
+    // Services in progress anywhere within a date range (started on/before end, not completed before start).
+    @Query("SELECT s FROM VehicleService s WHERE s.tenant.id = :tenantId AND s.isActive = true " +
+           "AND s.serviceDate IS NOT NULL AND s.serviceDate <= :end " +
+           "AND (s.completedDate IS NULL OR s.completedDate >= :start)")
+    List<VehicleService> findActiveInRange(@Param("tenantId") Long tenantId,
+                                           @Param("start") LocalDate start, @Param("end") LocalDate end);
+
     // Find open/in-progress services with due_at_odometer within alert range of current reading
     @Query("SELECT s FROM VehicleService s WHERE s.vehicle.id = :vehicleId AND s.isActive = true " +
            "AND s.status IN ('OPEN','IN_PROGRESS') AND s.dueAtOdometer IS NOT NULL " +
