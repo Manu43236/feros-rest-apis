@@ -183,6 +183,18 @@ class StaffVehicleDayResolverTest {
     }
 
     @Test
+    @DisplayName("DUNGA 9 Nov EXACT prod row (id 4892): single VSA AP39TS5811 9→10 Nov, nothing else → AP39TS5811")
+    void dunga_exactProdRow_shows() {
+        Vehicle ts5811 = vehicle(1L, "AP39TS5811");
+        VehicleStaffAssignment only = vsaC(driver(UID), ts5811,
+                LocalDate.of(2026, 11, 9), LocalDate.of(2026, 11, 10),
+                LocalDate.of(2026, 11, 9).atTime(12, 0, 4));
+        var ctx = new StaffVehicleDayResolver.Context(
+                Map.of(UID, List.of(only)), List.of(), List.of(), Map.of(), Map.of(), NO_SHIFT);
+        assertThat(resolver.resolve(ctx, UID, T, LocalDate.of(2026, 11, 9))).isEqualTo(ts5811);
+    }
+
+    @Test
     @DisplayName("nothing covers the day → null (no vehicle allowance)")
     void nothing_returnsNull() {
         var ctx = new StaffVehicleDayResolver.Context(Map.of(), List.of(), List.of(), Map.of(), Map.of(), NO_SHIFT);
