@@ -1972,6 +1972,18 @@ public class ReportServiceImpl implements ReportService {
                 .orElse(null);
     }
 
+    /** The user holding {@code vehicleId}'s lease slot ON {@code date}, or null when no lease covers it
+     *  that day. Date-aware replacement for the pay-cycle-wide leaseHolderByVehicle collapse in the
+     *  VSA-displacement check. Verbatim mirror of StaffVehicleDayResolver.leaseHolderOnDate. */
+    private Long leaseHolderOnDate(List<StaffVehicleDayResolver.LeaseSpan> spans, Long vehicleId, LocalDate date) {
+        return spans.stream()
+                .filter(s -> s.vehicleId().equals(vehicleId)
+                        && !s.from().isAfter(date) && (s.to() == null || !s.to().isBefore(date)))
+                .max(Comparator.comparing(StaffVehicleDayResolver.LeaseSpan::assignedAt))
+                .map(StaffVehicleDayResolver.LeaseSpan::userId)
+                .orElse(null);
+    }
+
     private String resolveVehicleForDate(Map<Long, List<VehicleStaffAssignment>> userAssignments,
                                          List<StaffVehicleDayResolver.LeaseSpan> leaseDriverSpans,
                                          List<StaffVehicleDayResolver.LeaseSpan> leaseCleanerSpans,
@@ -2004,9 +2016,12 @@ public class ReportServiceImpl implements ReportService {
             // lease cleaner — a stale VSA on that slot is displaced (order vehicles have no lease
             // holder, so this is a no-op for them). The two slots are independent: a lease driver
             // never displaces a cleaner's VSA, and vice-versa.
+            // Date-aware (see leaseHolderOnDate): the lease holder ON `date`, not the pay-cycle-wide
+            // collapse — a vehicle leased only briefly earlier in the window no longer displaces a VSA
+            // driver on days no lease covers. Keeps the range register identical to the 1-day screen.
             Long leaseHolder = "CLEANER".equals(myRole)
-                    ? leaseCleanerHolderByVehicle.get(vehicleId)
-                    : leaseHolderByVehicle.get(vehicleId);
+                    ? leaseHolderOnDate(leaseCleanerSpans, vehicleId, date)
+                    : leaseHolderOnDate(leaseDriverSpans, vehicleId, date);
             boolean leaseDisplaced = leaseHolder != null && !leaseHolder.equals(userId)
                     && ("DRIVER".equals(myRole) || "CLEANER".equals(myRole));
             boolean unassignedToday = myVsa.get().getAssignedTo() != null

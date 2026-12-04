@@ -153,9 +153,14 @@ public class StaffVehicleDayResolver {
                                 || (a.getAssignedFrom().isEqual(myAssignedFrom)
                                     && a.getCreatedAt() != null && myVsa.get().getCreatedAt() != null
                                     && a.getCreatedAt().isAfter(myVsa.get().getCreatedAt()))));
+            // Date-aware: who holds this vehicle's lease slot ON `date`, NOT who held it anytime in
+            // the pay cycle. The collapsed holder maps named a vehicle's single latest lease-holder as
+            // holder for the whole month, so a vehicle leased only briefly earlier (e.g. a one-day
+            // lease log) wrongly displaced a VSA driver's own later days to blank. Resolving the holder
+            // per day makes the month-window answer identical to the 1-day attendance screen.
             Long leaseHolder = "CLEANER".equals(myRole)
-                    ? ctx.leaseCleanerHolderByVehicle().get(vehicleId)
-                    : ctx.leaseHolderByVehicle().get(vehicleId);
+                    ? leaseHolderOnDate(ctx.cleanerSpans(), vehicleId, date)
+                    : leaseHolderOnDate(ctx.driverSpans(), vehicleId, date);
             boolean leaseDisplaced = leaseHolder != null && !leaseHolder.equals(userId)
                     && ("DRIVER".equals(myRole) || "CLEANER".equals(myRole));
             boolean unassignedToday = myVsa.get().getAssignedTo() != null
@@ -197,6 +202,19 @@ public class StaffVehicleDayResolver {
                 .filter(s -> s.userId().equals(userId))
                 .max(Comparator.comparing(LeaseSpan::assignedAt))
                 .map(LeaseSpan::vehicle)
+                .orElse(null);
+    }
+
+    /** The user holding {@code vehicleId}'s lease slot ON {@code date} (latest-assigned span covering
+     *  the day), or null when no lease covers it that day. Date-aware replacement for the pay-cycle-wide
+     *  {@code leaseHolderByVehicle} collapse, used to decide whether a VSA is displaced by a lease
+     *  driver/cleaner. Mirrors {@link #leaseHeldVehicle} so displacement and fallback agree per day. */
+    private Long leaseHolderOnDate(List<LeaseSpan> spans, Long vehicleId, LocalDate date) {
+        return spans.stream()
+                .filter(s -> s.vehicleId().equals(vehicleId)
+                        && !s.from().isAfter(date) && (s.to() == null || !s.to().isBefore(date)))
+                .max(Comparator.comparing(LeaseSpan::assignedAt))
+                .map(LeaseSpan::userId)
                 .orElse(null);
     }
 

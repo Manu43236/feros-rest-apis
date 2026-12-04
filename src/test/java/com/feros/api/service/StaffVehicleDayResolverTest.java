@@ -122,13 +122,30 @@ class StaffVehicleDayResolverTest {
     }
 
     @Test
-    @DisplayName("lease-displacement: DRIVER's VSA on a vehicle held by another lease driver → falls through")
+    @DisplayName("lease-displacement: DRIVER's VSA on a vehicle held by another lease driver ON the day → falls through")
     void leaseDisplaced_fallsThrough() {
         Vehicle a = vehicle(1L, "A");
         VehicleStaffAssignment mine = vsa(driver(UID), a, DATE.minusDays(5), null);
         var ctx = new StaffVehicleDayResolver.Context(
-                Map.of(UID, List.of(mine)), List.of(), List.of(), Map.of(1L, 999L), Map.of(), NO_SHIFT); // A held by user 999
+                Map.of(UID, List.of(mine)),
+                List.of(span(999L, a, DATE.minusDays(2), null)), // A actually leased by user 999 on DATE
+                List.of(), Map.of(1L, 999L), Map.of(), NO_SHIFT);
         assertThat(resolver.resolve(ctx, UID, T, DATE)).isNull();
+    }
+
+    @Test
+    @DisplayName("REGRESSION (BOJANKI 10/11): VSA on a vehicle leased by someone else only EARLIER in the month → VSA stands, not blank")
+    void vsaStands_whenLeaseDoesNotCoverDate() {
+        Vehicle a = vehicle(1L, "AP31TH2318");
+        VehicleStaffAssignment mine = vsa(driver(UID), a, DATE, DATE.plusDays(2)); // my VSA covers DATE
+        var ctx = new StaffVehicleDayResolver.Context(
+                Map.of(UID, List.of(mine)),
+                List.of(span(999L, a, DATE.minusDays(1), DATE.minusDays(1))), // other driver leased it the DAY BEFORE only
+                List.of(),
+                Map.of(1L, 999L),  // stale pay-cycle-wide collapse still names 999 for the whole period
+                Map.of(), NO_SHIFT);
+        // Old collapse wrongly displaced UID; date-aware: no lease covers DATE → VSA wins.
+        assertThat(resolver.resolve(ctx, UID, T, DATE)).isEqualTo(a);
     }
 
     @Test
@@ -154,9 +171,11 @@ class StaffVehicleDayResolverTest {
     void leaseDisplacedCleaner_fallsThrough() {
         Vehicle a = vehicle(1L, "A");
         VehicleStaffAssignment mine = vsa(cleaner(UID), a, DATE.minusDays(5), null);
-        // A held (via lease cleaner log) by user 999 → cleaner holder map, not the driver one
+        // A held (via lease cleaner span) by user 999 ON DATE → cleaner spans, not the driver ones
         var ctx = new StaffVehicleDayResolver.Context(
-                Map.of(UID, List.of(mine)), List.of(), List.of(), Map.of(), Map.of(1L, 999L), NO_SHIFT);
+                Map.of(UID, List.of(mine)), List.of(),
+                List.of(span(999L, a, DATE.minusDays(2), null)),
+                Map.of(), Map.of(1L, 999L), NO_SHIFT);
         assertThat(resolver.resolve(ctx, UID, T, DATE)).isNull();
     }
 
