@@ -149,6 +149,40 @@ class StaffVehicleDayResolverTest {
     }
 
     @Test
+    @DisplayName("DUNGA 9 Nov: temp VSA on a shared vehicle (9→10 Nov), regular driver before+after → shows the temp vehicle, not blank")
+    void dunga_tempAssignmentOnSharedVehicle_shows() {
+        Vehicle ts5811 = vehicle(1L, "AP39TS5811");   // shared vehicle
+        Vehicle ts5428 = vehicle(2L, "AP39TS5428");   // DUNGA's regular vehicle
+        Long R = 200L;                                 // AP39TS5811's regular driver
+
+        // DUNGA: regular vehicle closed the day he moved, temp vehicle covers 9 Nov
+        VehicleStaffAssignment dReg  = vsa(driver(UID), ts5428, DATE.minusDays(8), DATE);        // ...→ 9 Nov
+        VehicleStaffAssignment dTemp = vsa(driver(UID), ts5811, DATE, DATE.plusDays(1));         // 9 Nov → 10 Nov
+        // Regular driver R: original closed when DUNGA took over; re-assigned the next day
+        VehicleStaffAssignment rOld  = vsa(driver(R),   ts5811, DATE.minusDays(20), DATE);       // ...→ 9 Nov
+        VehicleStaffAssignment rNew  = vsa(driver(R),   ts5811, DATE.plusDays(1), null);         // 10 Nov →
+
+        var ctx = new StaffVehicleDayResolver.Context(
+                Map.of(UID, List.of(dReg, dTemp), R, List.of(rOld, rNew)),
+                List.of(), List.of(), Map.of(), Map.of(), NO_SHIFT);
+
+        assertThat(resolver.resolve(ctx, UID, T, DATE)).isEqualTo(ts5811);
+    }
+
+    @Test
+    @DisplayName("ABNORMAL overlap: regular driver reassigned SAME day with later createdAt, DUNGA still covers the day → should still show DUNGA")
+    void dunga_overlappingSameDayLaterCreatedAt_shows() {
+        Vehicle ts5811 = vehicle(1L, "AP39TS5811");
+        Long R = 200L;
+        VehicleStaffAssignment dTemp = vsaC(driver(UID), ts5811, DATE, DATE.plusDays(1), DATE.atTime(12, 0)); // DUNGA 12:00, covers to next day
+        VehicleStaffAssignment rOver = vsaC(driver(R),   ts5811, DATE, null,             DATE.atTime(15, 0)); // R 15:00 same day, open
+        var ctx = new StaffVehicleDayResolver.Context(
+                Map.of(UID, List.of(dTemp), R, List.of(rOver)),
+                List.of(), List.of(), Map.of(), Map.of(), NO_SHIFT);
+        assertThat(resolver.resolve(ctx, UID, T, DATE)).isEqualTo(ts5811);
+    }
+
+    @Test
     @DisplayName("nothing covers the day → null (no vehicle allowance)")
     void nothing_returnsNull() {
         var ctx = new StaffVehicleDayResolver.Context(Map.of(), List.of(), List.of(), Map.of(), Map.of(), NO_SHIFT);
@@ -211,11 +245,16 @@ class StaffVehicleDayResolverTest {
     }
 
     private static VehicleStaffAssignment vsa(User user, Vehicle v, LocalDate from, LocalDate to) {
+        return vsaC(user, v, from, to, from.atStartOfDay());
+    }
+
+    private static VehicleStaffAssignment vsaC(User user, Vehicle v, LocalDate from, LocalDate to, java.time.LocalDateTime createdAt) {
         VehicleStaffAssignment a = new VehicleStaffAssignment();
         a.setUser(user);
         a.setVehicle(v);
         a.setAssignedFrom(from);
         a.setAssignedTo(to);
+        a.setCreatedAt(createdAt);
         return a;
     }
 }

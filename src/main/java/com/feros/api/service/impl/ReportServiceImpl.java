@@ -2009,9 +2009,16 @@ public class ReportServiceImpl implements ReportService {
                             && !a.getAssignedFrom().isAfter(date)
                             && (a.getAssignedTo() == null || !a.getAssignedTo().isBefore(date))
                             && (a.getAssignedFrom().isAfter(myAssignedFrom)
+                                // Same start day → the later-created assignment only swaps me out if my
+                                // own assignment ENDED on/before this date (a genuine same-day handover).
+                                // If mine still covers the day (assignedTo > date, or open), I kept the
+                                // vehicle that day, so a later same-day reassignment of this shared
+                                // vehicle to someone else must not blank my covered day.
                                 || (a.getAssignedFrom().isEqual(myAssignedFrom)
                                     && a.getCreatedAt() != null && myVsa.get().getCreatedAt() != null
-                                    && a.getCreatedAt().isAfter(myVsa.get().getCreatedAt()))));
+                                    && a.getCreatedAt().isAfter(myVsa.get().getCreatedAt())
+                                    && myVsa.get().getAssignedTo() != null
+                                    && !myVsa.get().getAssignedTo().isAfter(date))));
             // A leased vehicle's DRIVER slot belongs to its lease driver, its CLEANER slot to its
             // lease cleaner — a stale VSA on that slot is displaced (order vehicles have no lease
             // holder, so this is a no-op for them). The two slots are independent: a lease driver

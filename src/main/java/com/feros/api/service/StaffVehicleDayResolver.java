@@ -150,9 +150,16 @@ public class StaffVehicleDayResolver {
                             && !a.getAssignedFrom().isAfter(date)
                             && (a.getAssignedTo() == null || !a.getAssignedTo().isBefore(date))
                             && (a.getAssignedFrom().isAfter(myAssignedFrom)
+                                // Same start day → the later-created assignment only swaps me out if my
+                                // own assignment ENDED on/before this date (a genuine same-day handover).
+                                // If mine still covers the day (assignedTo > date, or open), I kept the
+                                // vehicle that day, so a later same-day reassignment of this shared
+                                // vehicle to someone else must not blank my covered day.
                                 || (a.getAssignedFrom().isEqual(myAssignedFrom)
                                     && a.getCreatedAt() != null && myVsa.get().getCreatedAt() != null
-                                    && a.getCreatedAt().isAfter(myVsa.get().getCreatedAt()))));
+                                    && a.getCreatedAt().isAfter(myVsa.get().getCreatedAt())
+                                    && myVsa.get().getAssignedTo() != null
+                                    && !myVsa.get().getAssignedTo().isAfter(date))));
             // Date-aware: who holds this vehicle's lease slot ON `date`, NOT who held it anytime in
             // the pay cycle. The collapsed holder maps named a vehicle's single latest lease-holder as
             // holder for the whole month, so a vehicle leased only briefly earlier (e.g. a one-day
