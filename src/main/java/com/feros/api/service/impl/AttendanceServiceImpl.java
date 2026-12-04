@@ -345,8 +345,16 @@ public class AttendanceServiceImpl implements AttendanceService {
                                 .orElseThrow())));
         // A vehicle on lease → the lease driver holds its DRIVER slot, superseding any stale VSA
         // left open on that vehicle. Order vehicles have no lease log, so they are untouched.
-        leaseWinnerByVehicle.forEach((vehicleId, log) ->
-                latestForVehicle.put(vehicleId + ":DRIVER", log.getDriverStaff().getUser().getId()));
+        // BUT a lease that ENDED earlier today (unassigned on `date`) has handed the vehicle over —
+        // it must not displace a VSA assigned later the same day. Only override when the lease is still
+        // ongoing beyond today, or when no VSA holds the slot (so the outgoing lease driver still shows).
+        leaseWinnerByVehicle.forEach((vehicleId, log) -> {
+            boolean ongoingBeyondToday = log.getUnassignedAt() == null
+                    || log.getUnassignedAt().toLocalDate().isAfter(date);
+            String key = vehicleId + ":DRIVER";
+            if (ongoingBeyondToday || !latestForVehicle.containsKey(key))
+                latestForVehicle.put(key, log.getDriverStaff().getUser().getId());
+        });
 
         // Same for the CLEANER slot of a leased vehicle (independent of the driver slot).
         Map<Long, LeaseCleanerAssignmentLog> leaseCleanerWinnerByVehicle = leaseCleanerAssignmentLogRepository
@@ -357,8 +365,13 @@ public class AttendanceServiceImpl implements AttendanceService {
                         l -> l.getLeaseVehicleAssignment().getVehicle().getId(),
                         l -> l,
                         (a, b) -> a.getAssignedAt().isAfter(b.getAssignedAt()) ? a : b));
-        leaseCleanerWinnerByVehicle.forEach((vehicleId, log) ->
-                latestForVehicle.put(vehicleId + ":CLEANER", log.getCleanerStaff().getUser().getId()));
+        leaseCleanerWinnerByVehicle.forEach((vehicleId, log) -> {
+            boolean ongoingBeyondToday = log.getUnassignedAt() == null
+                    || log.getUnassignedAt().toLocalDate().isAfter(date);
+            String key = vehicleId + ":CLEANER";
+            if (ongoingBeyondToday || !latestForVehicle.containsKey(key))
+                latestForVehicle.put(key, log.getCleanerStaff().getUser().getId());
+        });
 
         // userId → registration for lease drivers + cleaners (fallback when they have no VSA of their own)
         Map<Long, String> leaseDriverVehicleMap = leaseWinnerByVehicle.values().stream()

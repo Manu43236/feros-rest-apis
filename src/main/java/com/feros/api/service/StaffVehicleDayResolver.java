@@ -218,8 +218,12 @@ public class StaffVehicleDayResolver {
      *  driver/cleaner. Mirrors {@link #leaseHeldVehicle} so displacement and fallback agree per day. */
     private Long leaseHolderOnDate(List<LeaseSpan> spans, Long vehicleId, LocalDate date) {
         return spans.stream()
+                // Only an ONGOING lease (extends beyond `date`) displaces a VSA. A lease that ENDED on
+                // `date` (unassigned that day) has handed the vehicle over — a VSA assigned the same day
+                // is the incoming holder and must not be blanked. (leaseHeldVehicle still credits the
+                // outgoing lease driver for that day; this only governs VSA displacement.)
                 .filter(s -> s.vehicleId().equals(vehicleId)
-                        && !s.from().isAfter(date) && (s.to() == null || !s.to().isBefore(date)))
+                        && !s.from().isAfter(date) && (s.to() == null || s.to().isAfter(date)))
                 .max(Comparator.comparing(LeaseSpan::assignedAt))
                 .map(LeaseSpan::userId)
                 .orElse(null);

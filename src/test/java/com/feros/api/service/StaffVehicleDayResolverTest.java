@@ -195,6 +195,24 @@ class StaffVehicleDayResolverTest {
     }
 
     @Test
+    @DisplayName("DUNGA 9 Nov FULL real data: lease on AP39TS5428 (his regular) + temp VSA on AP39TS5811 that day → shows AP39TS5811")
+    void dunga_fullRealData_leasePlusTempVsa_shows() {
+        Vehicle ts5811 = vehicle(1L, "AP39TS5811");   // temp VSA this day
+        Vehicle ts5428 = vehicle(2L, "AP39TS5428");   // his regular LEASE vehicle
+        VehicleStaffAssignment vsa5811 = vsaC(driver(UID), ts5811,
+                LocalDate.of(2026, 11, 9), LocalDate.of(2026, 11, 10),
+                LocalDate.of(2026, 11, 9).atTime(12, 0, 4));
+        // DUNGA's lease span on AP39TS5428 covering 9 Nov (lease logs live in driverSpans)
+        var leaseSpan = span(UID, ts5428, LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 9));
+        var ctx = new StaffVehicleDayResolver.Context(
+                Map.of(UID, List.of(vsa5811)),
+                List.of(leaseSpan), List.of(),
+                Map.of(2L, UID),   // AP39TS5428 lease held by DUNGA
+                Map.of(), NO_SHIFT);
+        assertThat(resolver.resolve(ctx, UID, T, LocalDate.of(2026, 11, 9))).isEqualTo(ts5811);
+    }
+
+    @Test
     @DisplayName("nothing covers the day → null (no vehicle allowance)")
     void nothing_returnsNull() {
         var ctx = new StaffVehicleDayResolver.Context(Map.of(), List.of(), List.of(), Map.of(), Map.of(), NO_SHIFT);

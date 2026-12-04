@@ -1977,8 +1977,10 @@ public class ReportServiceImpl implements ReportService {
      *  VSA-displacement check. Verbatim mirror of StaffVehicleDayResolver.leaseHolderOnDate. */
     private Long leaseHolderOnDate(List<StaffVehicleDayResolver.LeaseSpan> spans, Long vehicleId, LocalDate date) {
         return spans.stream()
+                // Only an ONGOING lease (extends beyond `date`) displaces a VSA; a lease that ENDED on
+                // `date` has handed over, so a VSA assigned the same day is the incoming holder.
                 .filter(s -> s.vehicleId().equals(vehicleId)
-                        && !s.from().isAfter(date) && (s.to() == null || !s.to().isBefore(date)))
+                        && !s.from().isAfter(date) && (s.to() == null || s.to().isAfter(date)))
                 .max(Comparator.comparing(StaffVehicleDayResolver.LeaseSpan::assignedAt))
                 .map(StaffVehicleDayResolver.LeaseSpan::userId)
                 .orElse(null);
