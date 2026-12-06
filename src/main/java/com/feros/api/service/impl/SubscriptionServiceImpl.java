@@ -405,6 +405,11 @@ public class SubscriptionServiceImpl implements SubscriptionService {
 
         if (request.getEndDate() != null) {
             tenant.setSubscriptionEndDate(endDate);
+            // Extending the date must reactivate an expired tenant (don't touch SUSPENDED).
+            if (tenant.getSubscriptionStatus() == SubscriptionStatus.EXPIRED
+                    && !endDate.isBefore(TimeUtil.today())) {
+                tenant.setSubscriptionStatus(SubscriptionStatus.ACTIVE);
+            }
             tenantRepository.save(tenant);
         }
 
