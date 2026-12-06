@@ -54,12 +54,14 @@ public class GpsOdometerService {
 
             if (total.doubleValue() >= WRITE_THRESHOLD_KM) {
                 vehicleRepo.findById(newPing.getVehicleId()).ifPresent(vehicle -> {
-                    BigDecimal current = vehicle.getCurrentOdometerReading() != null
-                            ? vehicle.getCurrentOdometerReading() : BigDecimal.ZERO;
-                    vehicle.setCurrentOdometerReading(current.add(total).setScale(2, RoundingMode.HALF_UP));
+                    // Seed from the manual odometer on first ping so the GPS total starts at reality.
+                    BigDecimal current = vehicle.getGpsOdometerKm() != null ? vehicle.getGpsOdometerKm()
+                            : (vehicle.getCurrentOdometerReading() != null
+                                    ? vehicle.getCurrentOdometerReading() : BigDecimal.ZERO);
+                    vehicle.setGpsOdometerKm(current.add(total).setScale(2, RoundingMode.HALF_UP));
                     vehicleRepo.save(vehicle);
                     log.debug("GPS odometer updated — vehicle {} +{}km total={}km",
-                            newPing.getVehicleId(), total, vehicle.getCurrentOdometerReading());
+                            newPing.getVehicleId(), total, vehicle.getGpsOdometerKm());
                 });
                 liveStore.resetPendingKm(newPing.getVehicleId());
             }

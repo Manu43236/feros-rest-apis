@@ -101,6 +101,11 @@ public class Vehicle extends BaseEntity {
     @Column(name = "current_odometer_reading")
     private BigDecimal currentOdometerReading;
 
+    // GPS-accumulated running distance — kept separate from the manual odometer above so
+    // continuous pings never contaminate the physical reading used by trip/fuel/lease checks.
+    @Column(name = "gps_odometer_km")
+    private BigDecimal gpsOdometerKm;
+
     // Fuel
     @Column(name = "fuel_tank_capacity")
     private BigDecimal fuelTankCapacity;
