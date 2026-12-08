@@ -609,7 +609,14 @@ public class ReportServiceImpl implements ReportService {
     @Transactional(readOnly = true)
     public List<MaintenanceServiceRow> getMaintenanceService(LocalDate startDate, LocalDate endDate) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
-        return vehicleServiceRepository.findByTenantIdAndServiceDateBetweenAndIsActiveTrue(tenantId, startDate, endDate)
+        List<VehicleService> services = vehicleServiceRepository
+                .findByTenantIdAndServiceDateBetweenAndIsActiveTrue(tenantId, startDate, endDate);
+
+        // Total Cost = labour/estimate (service.totalCost) + parts issued from inventory — mirrors the
+        // Maintenance Cost summary so a parts-only in-house repair shows its real cost, not ₹0.
+        Map<Long, BigDecimal> partsCostByServiceId = partsCostByService(services);
+
+        return services
                 .stream()
                 .sorted(Comparator.comparing(VehicleService::getVehicle, BY_VEHICLE_TYPE)
                         .thenComparing(VehicleService::getServiceDate, Comparator.nullsLast(Comparator.naturalOrder())))
@@ -625,7 +632,8 @@ public class ReportServiceImpl implements ReportService {
                         .triggeredBy(s.getTriggeredBy().name())
                         .reason(resolveServiceReason(s))
                         .taskCount(s.getTasks() != null ? s.getTasks().size() : 0)
-                        .totalCost(s.getTotalCost())
+                        .totalCost((s.getTotalCost() != null ? s.getTotalCost() : BigDecimal.ZERO)
+                                .add(partsCostByServiceId.getOrDefault(s.getId(), BigDecimal.ZERO)))
                         .status(s.getStatus().name())
                         .vendorName(s.getVendorName())
                         .nextServiceDueOdometer(s.getDueAtOdometer())
@@ -2274,17 +2282,13 @@ public class ReportServiceImpl implements ReportService {
 
     // ── Maintenance Cost Summary ──────────────────────────────────────────────────
 
-    @Override
-    @Transactional(readOnly = true)
-    public List<MaintenanceCostRow> getMaintenanceCostSummary(LocalDate startDate, LocalDate endDate) {
-        Long tenantId = SecurityUtil.getCurrentTenantId();
-        List<VehicleService> services = vehicleServiceRepository
-                .findForMaintenanceCostReport(tenantId, startDate, endDate);
-
-        // Fetch all service parts and their transactions in bulk (avoids N+1)
+    // Parts cost per service id = sum of inventory transaction costs for parts linked to each service.
+    // Bulk-fetched to avoid N+1. Shared by the per-service and cost-summary maintenance reports.
+    private Map<Long, BigDecimal> partsCostByService(List<VehicleService> services) {
         List<Long> serviceIds = services.stream().map(VehicleService::getId).toList();
-        List<ServicePart> allParts = servicePartRepository.findByServiceIdIn(serviceIds);
+        if (serviceIds.isEmpty()) return Map.of();
 
+        List<ServicePart> allParts = servicePartRepository.findByServiceIdIn(serviceIds);
         List<Long> partIds = allParts.stream().map(ServicePart::getId).toList();
         Map<Long, BigDecimal> txCostByPartId = partIds.isEmpty()
                 ? Map.of()
@@ -2295,12 +2299,21 @@ public class ReportServiceImpl implements ReportService {
                                 SparePartsTransaction::getTotalCost,
                                 BigDecimal::add));
 
-        // parts cost per service: sum transaction costs for each part linked to the service
-        Map<Long, BigDecimal> partsCostByServiceId = allParts.stream()
+        return allParts.stream()
                 .collect(Collectors.toMap(
                         sp -> sp.getService().getId(),
                         sp -> txCostByPartId.getOrDefault(sp.getId(), BigDecimal.ZERO),
                         BigDecimal::add));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<MaintenanceCostRow> getMaintenanceCostSummary(LocalDate startDate, LocalDate endDate) {
+        Long tenantId = SecurityUtil.getCurrentTenantId();
+        List<VehicleService> services = vehicleServiceRepository
+                .findForMaintenanceCostReport(tenantId, startDate, endDate);
+
+        Map<Long, BigDecimal> partsCostByServiceId = partsCostByService(services);
 
         Map<Long, List<VehicleService>> byVehicle = services.stream()
                 .collect(Collectors.groupingBy(s -> s.getVehicle().getId()));
