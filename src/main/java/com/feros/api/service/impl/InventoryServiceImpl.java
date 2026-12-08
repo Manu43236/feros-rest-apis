@@ -300,6 +300,23 @@ public class InventoryServiceImpl implements InventoryService {
 
     // ─── Service Parts ────────────────────────────────────────────────────────
 
+    // Unit cost for a part being issued to a service: last PURCHASE price first (truest acquisition
+    // cost), else the latest transaction carrying any real price (opening stock / adjustment / prior
+    // issue). Only ₹0 when the part has genuinely never been priced anywhere — stops silent ₹0 issues
+    // where stock arrived via adjustment/opening balance instead of a PURCHASE.
+    private BigDecimal resolveUnitCost(Long tenantId, Long sparePartId) {
+        return transactionRepository
+                .findTopByTenantIdAndSparePartIdAndReferenceTypeOrderByCreatedAtDesc(
+                        tenantId, sparePartId, StockReferenceType.PURCHASE)
+                .map(SparePartsTransaction::getUnitCost)
+                .filter(c -> c.compareTo(BigDecimal.ZERO) > 0)
+                .or(() -> transactionRepository
+                        .findTopByTenantIdAndSparePartIdAndUnitCostGreaterThanOrderByCreatedAtDesc(
+                                tenantId, sparePartId, BigDecimal.ZERO)
+                        .map(SparePartsTransaction::getUnitCost))
+                .orElse(BigDecimal.ZERO);
+    }
+
     @Override
     @Transactional
     public ServicePartResponse requestPart(Long serviceId, ServicePartRequest request) {
@@ -359,11 +376,7 @@ public class InventoryServiceImpl implements InventoryService {
             inventoryRepository.save(inv);
 
             // Record OUT transaction — use last purchase price as unit cost
-            BigDecimal unitCostAuto = transactionRepository
-                    .findTopByTenantIdAndSparePartIdAndReferenceTypeOrderByCreatedAtDesc(
-                            tenantId, part.getId(), StockReferenceType.PURCHASE)
-                    .map(SparePartsTransaction::getUnitCost)
-                    .orElse(BigDecimal.ZERO);
+            BigDecimal unitCostAuto = resolveUnitCost(tenantId, part.getId());
             BigDecimal totalCostAuto = unitCostAuto.multiply(request.getQuantityRequested());
             SparePartsTransaction tx = SparePartsTransaction.builder()
                     .tenant(service.getTenant())
@@ -419,7 +432,11 @@ public class InventoryServiceImpl implements InventoryService {
             throw new FerosException("Only REQUESTED parts can be approved/rejected", HttpStatus.BAD_REQUEST);
 
         if (request.getStatus() == ServicePartStatus.APPROVED) {
+            // Fall back to the requested qty when the client omits OR sends 0/negative — approving a
+            // part can't mean "zero of it". Guards the web/mobile form default that sent 0 and zeroed
+            // out both stock deduction and service cost.
             BigDecimal qtyApproved = request.getQuantityApproved() != null
+                    && request.getQuantityApproved().compareTo(BigDecimal.ZERO) > 0
                     ? request.getQuantityApproved()
                     : sp.getQuantityRequested();
 
@@ -446,11 +463,7 @@ public class InventoryServiceImpl implements InventoryService {
             inventoryRepository.save(inv);
 
             // Record OUT transaction — use last purchase price as unit cost
-            BigDecimal unitCostApproved = transactionRepository
-                    .findTopByTenantIdAndSparePartIdAndReferenceTypeOrderByCreatedAtDesc(
-                            tenantId, sp.getSparePart().getId(), StockReferenceType.PURCHASE)
-                    .map(SparePartsTransaction::getUnitCost)
-                    .orElse(BigDecimal.ZERO);
+            BigDecimal unitCostApproved = resolveUnitCost(tenantId, sp.getSparePart().getId());
             BigDecimal totalCostApproved = unitCostApproved.multiply(qtyApproved);
             SparePartsTransaction tx = SparePartsTransaction.builder()
                     .tenant(sp.getService().getTenant())

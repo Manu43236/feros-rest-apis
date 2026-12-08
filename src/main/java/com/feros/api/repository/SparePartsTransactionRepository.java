@@ -16,5 +16,8 @@ public interface SparePartsTransactionRepository extends JpaRepository<SparePart
     List<SparePartsTransaction> findByTenantIdAndSparePartIdOrderByCreatedAtDesc(Long tenantId, Long sparePartId);
     List<SparePartsTransaction> findByTenantIdAndCreatedAtBetweenOrderByCreatedAtDesc(Long tenantId, LocalDateTime from, LocalDateTime to);
     Optional<SparePartsTransaction> findTopByTenantIdAndSparePartIdAndReferenceTypeOrderByCreatedAtDesc(Long tenantId, Long sparePartId, StockReferenceType referenceType);
+    // Latest transaction carrying a real price (any type: opening stock, adjustments, prior issues) —
+    // fallback so service-part issues don't silently book at ₹0 when there's no PURCHASE on record.
+    Optional<SparePartsTransaction> findTopByTenantIdAndSparePartIdAndUnitCostGreaterThanOrderByCreatedAtDesc(Long tenantId, Long sparePartId, java.math.BigDecimal minUnitCost);
     List<SparePartsTransaction> findByServicePart_IdIn(List<Long> servicePartIds);
 }
