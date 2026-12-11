@@ -330,8 +330,21 @@ public class ReportController {
 
     @GetMapping("/vehicles/master/export")
     public ResponseEntity<byte[]> exportVehicleMaster(
-            @RequestParam(defaultValue = "csv") String format) {
-        List<VehicleMasterRow> rows = reportService.getVehicleMaster();
+            @RequestParam(defaultValue = "csv") String format,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String brand,
+            @RequestParam(required = false) String fuelType,
+            @RequestParam(required = false) String ownership,
+            @RequestParam(required = false) String iot,
+            @RequestParam(required = false) String finance) {
+        List<VehicleMasterRow> rows = reportService.getVehicleMaster().stream()
+                .filter(r -> matches(status, r.getCurrentStatus()))
+                .filter(r -> matches(brand, r.getBrand()))
+                .filter(r -> matches(fuelType, r.getFuelType()))
+                .filter(r -> matches(ownership, r.getOwnershipType()))
+                .filter(r -> matchesBool(iot, r.getIsIot()))
+                .filter(r -> matchesBool(finance, r.getIsFinanced()))
+                .toList();
         String[] headers = {
                 "Vehicle No.", "Brand", "Model", "Type", "Fuel Type", "Ownership", "Status",
                 "Capacity (T)", "GVW", "Mfg Year", "Tank Cap. (L)",
@@ -2168,6 +2181,16 @@ public class ReportController {
 
     private String safe(Object val) {
         return val != null ? val.toString() : "—";
+    }
+
+    // Report export filters: null / blank / "ALL" means no filter.
+    private boolean matches(String filter, String value) {
+        return filter == null || filter.isBlank() || "ALL".equals(filter) || filter.equals(value);
+    }
+
+    private boolean matchesBool(String filter, Boolean value) {
+        if (filter == null || filter.isBlank() || "ALL".equals(filter)) return true;
+        return "YES".equals(filter) == Boolean.TRUE.equals(value);
     }
 
     // "500 / Ton" style freight rate per quantity
