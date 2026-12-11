@@ -447,8 +447,10 @@ public class ReportController {
     public ResponseEntity<byte[]> exportFuelMileage(
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate startDate,
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate endDate,
-            @RequestParam(defaultValue = "csv") String format) {
-        List<FuelMileageRow> rows = reportService.getFuelMileage(startDate, endDate);
+            @RequestParam(defaultValue = "csv") String format,
+            @RequestParam(required = false) String vehicle) {
+        List<FuelMileageRow> rows = reportService.getFuelMileage(startDate, endDate).stream()
+                .filter(r -> matches(vehicle, r.getRegistrationNumber())).toList();
         String[] headers = {"Vehicle No.", "Type", "Fill Ups", "Total Litres", "Total Cost (₹)",
                 "Opening KM", "Closing KM", "Total KM", "Mileage (km/L)"};
         List<String[]> data = rows.stream().map(r -> new String[]{
@@ -488,8 +490,10 @@ public class ReportController {
     public ResponseEntity<byte[]> exportBreakdowns(
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate startDate,
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate endDate,
-            @RequestParam(defaultValue = "csv") String format) {
-        List<BreakdownReportRow> rows = reportService.getBreakdowns(startDate, endDate);
+            @RequestParam(defaultValue = "csv") String format,
+            @RequestParam(required = false) String vehicle) {
+        List<BreakdownReportRow> rows = reportService.getBreakdowns(startDate, endDate).stream()
+                .filter(r -> matches(vehicle, r.getRegistrationNumber())).toList();
         String[] headers = {"Vehicle No.", "Type", "Breakdown Date", "Location",
                 "Type", "Reason", "Status", "Days Lost", "Reported By"};
         List<String[]> data = rows.stream().map(r -> new String[]{
@@ -545,8 +549,10 @@ public class ReportController {
     public ResponseEntity<byte[]> exportMaintenanceService(
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate startDate,
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate endDate,
-            @RequestParam(defaultValue = "csv") String format) {
-        List<MaintenanceServiceRow> rows = reportService.getMaintenanceService(startDate, endDate);
+            @RequestParam(defaultValue = "csv") String format,
+            @RequestParam(required = false) String vehicle) {
+        List<MaintenanceServiceRow> rows = reportService.getMaintenanceService(startDate, endDate).stream()
+                .filter(r -> matches(vehicle, r.getRegistrationNumber())).toList();
         String[] headers = {"Vehicle No.", "Type", "Service No.", "Service Date", "Completed Date",
                 "Service Type", "Triggered By", "Reason", "Tasks", "Total Cost (₹)", "Status", "Vendor",
                 "Next Due KM", "Raised At", "Started At", "Completed At", "Duration"};
