@@ -75,7 +75,8 @@ public class ReportExportUtil {
 
     private static String[] withSerialCell(String[] row, int serial) {
         String[] out = new String[row.length + 1];
-        out[0] = String.valueOf(serial);
+        // Totals row (first cell "TOTAL") carries no serial number.
+        out[0] = (row.length > 0 && "TOTAL".equals(row[0])) ? "" : String.valueOf(serial);
         System.arraycopy(row, 0, out, 1, row.length);
         return out;
     }

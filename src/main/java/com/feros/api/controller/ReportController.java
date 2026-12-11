@@ -370,7 +370,15 @@ public class ReportController {
                 r.getFinanceTo() != null ? r.getFinanceTo().toString() : "—",
                 Boolean.TRUE.equals(r.getIsIot()) ? "Yes" : "No"
         }).toList();
-        return export("vehicle-master", "Vehicle Master Report", headers, data, format);
+        long financedCount = rows.stream().filter(r -> Boolean.TRUE.equals(r.getIsFinanced())).count();
+        long iotCount = rows.stream().filter(r -> Boolean.TRUE.equals(r.getIsIot())).count();
+        List<String[]> withTotals = withTotals(data, headers.length, java.util.Map.of(
+                7, sumBd(rows.stream().map(VehicleMasterRow::getCapacityInTons).toList()).toPlainString() + " T",
+                8, sumBd(rows.stream().map(VehicleMasterRow::getGrossVehicleWeight).toList()).toPlainString() + " T",
+                10, sumBd(rows.stream().map(VehicleMasterRow::getFuelTankCapacity).toList()).toPlainString() + " L",
+                19, financedCount + " financed",
+                23, iotCount + " IoT"));
+        return export("vehicle-master", "Vehicle Master Report", headers, withTotals, format);
     }
 
     // ── Fleet Status ──────────────────────────────────────────────────────────
@@ -450,8 +458,20 @@ public class ReportController {
                 safe(r.getOpeningOdometer()), safe(r.getClosingOdometer()),
                 safe(r.getTotalKm()), safe(r.getMileageKmPerLitre())
         }).toList();
+        int totalFills = rows.stream().mapToInt(FuelMileageRow::getFillCount).sum();
+        java.math.BigDecimal totalLitres = sumBd(rows.stream().map(FuelMileageRow::getTotalLitresFilled).toList());
+        java.math.BigDecimal totalKm = sumBd(rows.stream().map(FuelMileageRow::getTotalKm).toList());
+        String overallMileage = totalLitres.signum() > 0
+                ? totalKm.divide(totalLitres, 2, java.math.RoundingMode.HALF_UP).toPlainString()
+                : "—";
+        List<String[]> withTotals = withTotals(data, headers.length, java.util.Map.of(
+                2, String.valueOf(totalFills),
+                3, totalLitres.toPlainString(),
+                4, sumBd(rows.stream().map(FuelMileageRow::getTotalFuelCost).toList()).toPlainString(),
+                7, totalKm.toPlainString(),
+                8, overallMileage));
         return export("fuel-mileage-" + startDate + "-" + endDate,
-                "Fuel & Mileage — " + startDate + " to " + endDate, headers, data, format);
+                "Fuel & Mileage — " + startDate + " to " + endDate, headers, withTotals, format);
     }
 
     // ── Breakdowns ────────────────────────────────────────────────────────────
@@ -479,8 +499,12 @@ public class ReportController {
                 r.getDaysLost() != null ? r.getDaysLost().toString() : "Ongoing",
                 r.getReportedBy()
         }).toList();
+        long totalDaysLost = rows.stream().map(BreakdownReportRow::getDaysLost)
+                .filter(java.util.Objects::nonNull).mapToLong(Long::longValue).sum();
+        List<String[]> withTotals = withTotals(data, headers.length, java.util.Map.of(
+                7, totalDaysLost + " days"));
         return export("breakdowns-" + startDate + "-" + endDate,
-                "Breakdown Report — " + startDate + " to " + endDate, headers, data, format);
+                "Breakdown Report — " + startDate + " to " + endDate, headers, withTotals, format);
     }
 
     // ── Document Expiry ───────────────────────────────────────────────────────
@@ -536,8 +560,12 @@ public class ReportController {
                 r.getNextServiceDueOdometer() != null ? r.getNextServiceDueOdometer().toString() : "—",
                 dt(r.getRaisedAt()), dt(r.getStartedAt()), dt(r.getCompletedAt()), safe(r.getDurationLabel())
         }).toList();
+        int totalTasks = rows.stream().mapToInt(MaintenanceServiceRow::getTaskCount).sum();
+        List<String[]> withTotals = withTotals(data, headers.length, java.util.Map.of(
+                8, String.valueOf(totalTasks),
+                9, sumBd(rows.stream().map(MaintenanceServiceRow::getTotalCost).toList()).toPlainString()));
         return export("maintenance-service-" + startDate + "-" + endDate,
-                "Maintenance & Service — " + startDate + " to " + endDate, headers, data, format);
+                "Maintenance & Service — " + startDate + " to " + endDate, headers, withTotals, format);
     }
 
     // ── Attendance Daily Register ─────────────────────────────────────────────────
@@ -2181,6 +2209,23 @@ public class ReportController {
 
     private String safe(Object val) {
         return val != null ? val.toString() : "—";
+    }
+
+    // Build a report totals row: first cell "TOTAL" (serial is suppressed by ReportExportUtil),
+    // numeric cells supplied by index, all other columns blank.
+    private List<String[]> withTotals(List<String[]> data, int cols, java.util.Map<Integer, String> cells) {
+        String[] row = new String[cols];
+        java.util.Arrays.fill(row, "");
+        row[0] = "TOTAL";
+        cells.forEach((i, v) -> row[i] = v);
+        List<String[]> out = new java.util.ArrayList<>(data);
+        out.add(row);
+        return out;
+    }
+
+    private java.math.BigDecimal sumBd(List<java.math.BigDecimal> vals) {
+        return vals.stream().filter(java.util.Objects::nonNull)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
     }
 
     // Report export filters: null / blank / "ALL" means no filter.
