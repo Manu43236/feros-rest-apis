@@ -2236,12 +2236,7 @@ public class ReportController {
 
     // Report export filters: null / blank / "ALL" means no filter.
     private boolean matches(String filter, String value) {
-        if (filter == null || filter.isBlank() || "ALL".equals(filter)) return true;
-        // Multi-select: filter may be a comma-separated list of allowed values.
-        for (String f : filter.split(",")) {
-            if (f.equals(value)) return true;
-        }
-        return false;
+        return filter == null || filter.isBlank() || "ALL".equals(filter) || filter.equals(value);
     }
 
     private boolean matchesBool(String filter, Boolean value) {
