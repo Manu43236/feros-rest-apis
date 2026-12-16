@@ -27,6 +27,7 @@ public class EquipmentInvoiceRequest {
     private GstType gstType;
     private BigDecimal retentionPercent;
     private BigDecimal tdsPercent;
+    private BigDecimal roundOff; // user-entered adjustment (+/-) applied to the grand total; null → 0
     private String notes;
 
     @Valid

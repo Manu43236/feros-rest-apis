@@ -24,6 +24,7 @@ import com.feros.api.enums.NotificationType;
 import com.feros.api.enums.RoleName;
 import com.feros.api.entity.VehicleMeterReading;
 import com.feros.api.enums.MeterReadingType;
+import com.feros.api.util.FreightUtil;
 import com.feros.api.util.NumberUtil;
 import com.feros.api.util.SecurityUtil;
 import lombok.RequiredArgsConstructor;
@@ -610,6 +611,19 @@ public class LrServiceImpl implements LrService {
         // order is measured in a non-weight unit (bags, litres…), where it's unknowable.
         boolean unitIsTons = lr.getOrder().getUnit() == null
                 || "Tons".equalsIgnoreCase(lr.getOrder().getUnit().getName());
+
+        // Billable amounts (same basis as invoice creation) for the creation preview.
+        var checkpostList = lrCheckpostRepository.findByLrIdAndIsActiveTrue(lr.getId());
+        var chargeList    = lrChargeRepository.findByLrIdAndIsActiveTrue(lr.getId());
+        BigDecimal freightAmt = FreightUtil.calculateFreight(lr, lr.getOrder());
+        BigDecimal chargesAmt = chargeList.stream()
+                .map(c -> c.getAmount() != null ? c.getAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal checkpostFineAmt = checkpostList.stream()
+                .map(c -> c.getFineAmount() != null ? c.getFineAmount() : BigDecimal.ZERO)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal billableAmt = freightAmt.add(chargesAmt).add(checkpostFineAmt);
+
         return LrResponse.builder()
                 .id(lr.getId())
                 .tenantId(lr.getTenant().getId())
@@ -670,10 +684,12 @@ public class LrServiceImpl implements LrService {
                 .remarks(lr.getRemarks())
                 .invoiceId(invoiceId)
                 .invoiceNumber(invoiceNumber)
-                .checkposts(lrCheckpostRepository.findByLrIdAndIsActiveTrue(lr.getId())
-                        .stream().map(this::mapToCheckpostResponse).toList())
-                .charges(lrChargeRepository.findByLrIdAndIsActiveTrue(lr.getId())
-                        .stream().map(this::mapToChargeResponse).toList())
+                .freightAmount(freightAmt)
+                .chargesAmount(chargesAmt)
+                .checkpostFineAmount(checkpostFineAmt)
+                .billableAmount(billableAmt)
+                .checkposts(checkpostList.stream().map(this::mapToCheckpostResponse).toList())
+                .charges(chargeList.stream().map(this::mapToChargeResponse).toList())
                 .createdById(lr.getCreatedBy().getId())
                 .createdByName(lr.getCreatedBy().getName())
                 .driverId(lr.getDriver() != null ? lr.getDriver().getId() : null)

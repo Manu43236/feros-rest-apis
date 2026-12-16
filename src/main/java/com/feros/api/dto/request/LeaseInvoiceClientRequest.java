@@ -35,6 +35,7 @@ public class LeaseInvoiceClientRequest {
     private BigDecimal cgstPercentage;
     private BigDecimal sgstPercentage;
     private BigDecimal igstPercentage;
+    private BigDecimal roundOff; // user-entered adjustment (+/-) applied to the grand total; null → 0
 
     private String notes;
 

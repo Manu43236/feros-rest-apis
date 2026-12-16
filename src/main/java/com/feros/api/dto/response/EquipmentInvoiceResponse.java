@@ -27,6 +27,7 @@ public class EquipmentInvoiceResponse {
     private BigDecimal subtotal;
     private BigDecimal taxPercent;
     private BigDecimal taxAmount;
+    private BigDecimal roundOff;
     private BigDecimal totalAmount;
     private GstType gstType;
     private BigDecimal retentionPercent;

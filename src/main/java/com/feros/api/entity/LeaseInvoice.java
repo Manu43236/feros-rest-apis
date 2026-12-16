@@ -83,6 +83,10 @@ public class LeaseInvoice extends BaseEntity {
     @Builder.Default
     private BigDecimal taxAmount = BigDecimal.ZERO;
 
+    @Column(name = "round_off", precision = 14, scale = 2)
+    @Builder.Default
+    private BigDecimal roundOff = BigDecimal.ZERO;
+
     @Column(name = "total_amount", precision = 14, scale = 2)
     @Builder.Default
     private BigDecimal totalAmount = BigDecimal.ZERO;

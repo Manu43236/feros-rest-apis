@@ -21,6 +21,7 @@ import com.feros.api.service.InvoiceService;
 import com.feros.api.service.NotificationService;
 import com.feros.api.service.NumberGeneratorService;
 import com.feros.api.service.S3Service;
+import com.feros.api.util.FreightUtil;
 import com.feros.api.util.NumberUtil;
 import com.feros.api.util.SecurityUtil;
 import lombok.RequiredArgsConstructor;
@@ -186,9 +187,11 @@ public class InvoiceServiceImpl implements InvoiceService {
                     .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
         }
         BigDecimal taxAmt = cgstAmt.add(sgstAmt).add(igstAmt);
-        BigDecimal total  = subtotal.add(taxAmt);
+        BigDecimal roundOff = request.getRoundOff() != null ? request.getRoundOff() : BigDecimal.ZERO;
+        BigDecimal total  = subtotal.add(taxAmt).add(roundOff);
 
         savedInvoice.setSubtotal(subtotal);
+        savedInvoice.setRoundOff(roundOff);
         savedInvoice.setCgstPercentage(cgstPct);
         savedInvoice.setSgstPercentage(sgstPct);
         savedInvoice.setIgstPercentage(igstPct);
@@ -204,28 +207,7 @@ public class InvoiceServiceImpl implements InvoiceService {
     }
 
     private BigDecimal calculateFreightAmount(Lr lr, Order order) {
-        BigDecimal billingWeight;
-        if (order.getBillingOn() == BillingOn.DELIVERED_WEIGHT) {
-            billingWeight = lr.getDeliveredWeight() != null ?
-                    lr.getDeliveredWeight() : lr.getLoadedWeight();
-        } else {
-            billingWeight = lr.getLoadedWeight() != null ?
-                    lr.getLoadedWeight() : lr.getAllocatedWeight();
-        }
-
-        if (billingWeight == null) billingWeight = lr.getAllocatedWeight();
-
-        if (order.getFreightRateType() == FreightRateType.PER_TON) {
-            return order.getFreightRate().multiply(billingWeight);
-        } else if (order.getFreightRateType() == FreightRateType.PER_TRIP) {
-            return order.getFreightRate();
-        } else {
-            // PER_KM — use route distance if available
-            if (order.getRoute() != null && order.getRoute().getDistanceInKm() != null) {
-                return order.getFreightRate().multiply(order.getRoute().getDistanceInKm());
-            }
-            return order.getFreightRate();
-        }
+        return FreightUtil.calculateFreight(lr, order);
     }
 
     @Override
@@ -455,6 +437,7 @@ public class InvoiceServiceImpl implements InvoiceService {
                 .sgstAmount(inv.getSgstAmount())
                 .igstAmount(inv.getIgstAmount())
                 .taxAmount(inv.getTaxAmount())
+                .roundOff(inv.getRoundOff())
                 // Tenant print details
                 .tenantCompanyName(t.getCompanyName())
                 .tenantLogoUrl(t.getLogoUrl() != null ? s3Service.getPublicUrl(t.getLogoUrl()) : null)

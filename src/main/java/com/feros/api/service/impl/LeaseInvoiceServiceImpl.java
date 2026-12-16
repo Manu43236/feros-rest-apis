@@ -154,6 +154,7 @@ public class LeaseInvoiceServiceImpl implements LeaseInvoiceService {
                 .cgstPercentage(nvl(req.getCgstPercentage()))
                 .sgstPercentage(nvl(req.getSgstPercentage()))
                 .igstPercentage(nvl(req.getIgstPercentage()))
+                .roundOff(nvl(req.getRoundOff()))
                 .notes(req.getNotes())
                 .build();
 
@@ -200,6 +201,7 @@ public class LeaseInvoiceServiceImpl implements LeaseInvoiceService {
                 .cgstPercentage(nvl(req.getCgstPercentage()))
                 .sgstPercentage(nvl(req.getSgstPercentage()))
                 .igstPercentage(nvl(req.getIgstPercentage()))
+                .roundOff(nvl(req.getRoundOff()))
                 .notes(req.getNotes())
                 .build();
 
@@ -381,7 +383,7 @@ public class LeaseInvoiceServiceImpl implements LeaseInvoiceService {
         invoice.setSgstAmount(sgstAmt);
         invoice.setIgstAmount(igstAmt);
         invoice.setTaxAmount(taxAmt);
-        invoice.setTotalAmount(subtotal.add(taxAmt));
+        invoice.setTotalAmount(subtotal.add(taxAmt).add(nvl(invoice.getRoundOff())));
     }
 
     private BigDecimal calculateAmount(RateType rateType, long days, BigDecimal rate) {
@@ -434,6 +436,7 @@ public class LeaseInvoiceServiceImpl implements LeaseInvoiceService {
                 .sgstAmount(inv.getSgstAmount())
                 .igstAmount(inv.getIgstAmount())
                 .taxAmount(inv.getTaxAmount())
+                .roundOff(inv.getRoundOff())
                 .totalAmount(inv.getTotalAmount())
                 .notes(inv.getNotes())
                 .items(items)

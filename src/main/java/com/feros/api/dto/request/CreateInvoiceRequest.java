@@ -24,5 +24,6 @@ public class CreateInvoiceRequest {
     private BigDecimal cgstPercentage; // e.g. 9 for 9% CGST (intra-state)
     private BigDecimal sgstPercentage; // e.g. 9 for 9% SGST (intra-state)
     private BigDecimal igstPercentage; // e.g. 18 for 18% IGST (inter-state)
+    private BigDecimal roundOff; // user-entered adjustment (+/-) applied to the grand total; null → 0
     private String remarks;
 }

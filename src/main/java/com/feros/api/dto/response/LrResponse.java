@@ -53,6 +53,13 @@ public class LrResponse {
     private BigDecimal weightVariance;
     private Boolean isOverloaded;
 
+    // Billable amounts (same basis as invoice creation) — lets the invoice-creation
+    // preview sum selected LRs client-side. billableAmount = freight + charges + checkpost fines.
+    private BigDecimal freightAmount;
+    private BigDecimal chargesAmount;
+    private BigDecimal checkpostFineAmount;
+    private BigDecimal billableAmount;
+
     private LocalDateTime loadedAt;
     private LocalDateTime deliveredAt;
 

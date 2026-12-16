@@ -32,6 +32,7 @@ public class InvoiceResponse {
     private BigDecimal sgstAmount;
     private BigDecimal igstAmount;
     private BigDecimal taxAmount;
+    private BigDecimal roundOff;
     private BigDecimal totalAmount;
     private BigDecimal advanceAdjusted;
     private BigDecimal creditNoteAdjusted;

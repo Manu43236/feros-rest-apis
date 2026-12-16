@@ -64,6 +64,9 @@ public class Invoice extends BaseEntity {
     @Column(name = "tax_amount")
     private BigDecimal taxAmount = BigDecimal.ZERO;
 
+    @Column(name = "round_off")
+    private BigDecimal roundOff = BigDecimal.ZERO;
+
     @Column(name = "total_amount")
     private BigDecimal totalAmount = BigDecimal.ZERO;
 

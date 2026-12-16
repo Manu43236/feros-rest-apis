@@ -87,6 +87,7 @@ public class EquipmentInvoiceServiceImpl implements EquipmentInvoiceService {
                 .gstType(req.getGstType())
                 .retentionPercent(req.getRetentionPercent())
                 .tdsPercent(req.getTdsPercent())
+                .roundOff(req.getRoundOff() != null ? req.getRoundOff() : BigDecimal.ZERO)
                 .notes(req.getNotes())
                 .build();
 
@@ -119,6 +120,7 @@ public class EquipmentInvoiceServiceImpl implements EquipmentInvoiceService {
                 .gstType(req.getGstType())
                 .retentionPercent(req.getRetentionPercent())
                 .tdsPercent(req.getTdsPercent())
+                .roundOff(req.getRoundOff() != null ? req.getRoundOff() : BigDecimal.ZERO)
                 .notes(req.getNotes())
                 .build();
 
@@ -333,9 +335,10 @@ public class EquipmentInvoiceServiceImpl implements EquipmentInvoiceService {
         BigDecimal taxAmount = subtotal.multiply(taxPercent)
                 .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
 
+        BigDecimal roundOff = invoice.getRoundOff() != null ? invoice.getRoundOff() : BigDecimal.ZERO;
         invoice.setSubtotal(subtotal);
         invoice.setTaxAmount(taxAmount);
-        invoice.setTotalAmount(subtotal.add(taxAmount));
+        invoice.setTotalAmount(subtotal.add(taxAmount).add(roundOff));
     }
 
     private BigDecimal computePeriodMonths(LocalDate from, LocalDate to, WorkOrder wo) {
@@ -504,6 +507,7 @@ public class EquipmentInvoiceServiceImpl implements EquipmentInvoiceService {
                 .subtotal(inv.getSubtotal())
                 .taxPercent(inv.getTaxPercent())
                 .taxAmount(inv.getTaxAmount())
+                .roundOff(inv.getRoundOff())
                 .totalAmount(inv.getTotalAmount())
                 .gstType(inv.getGstType())
                 .retentionPercent(inv.getRetentionPercent())
