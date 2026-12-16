@@ -2,7 +2,6 @@ package com.feros.api.controller;
 
 import com.feros.api.dto.request.CreateInvoiceRequest;
 import com.feros.api.dto.request.InvoicePaymentRequest;
-import com.feros.api.dto.request.UpdateInvoiceRequest;
 import com.feros.api.dto.request.UpdateInvoiceStatusRequest;
 import com.feros.api.dto.response.ApiResponse;
 import com.feros.api.dto.response.InvoicePaymentResponse;
@@ -87,7 +86,7 @@ public class InvoiceController {
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'OFFICE_STAFF')")
     public ResponseEntity<ApiResponse<InvoiceResponse>> updateInvoice(
-            @PathVariable Long id, @RequestBody UpdateInvoiceRequest request) {
+            @PathVariable Long id, @Valid @RequestBody CreateInvoiceRequest request) {
         return ResponseEntity.ok(ApiResponse.success(
                 "Invoice updated successfully", invoiceService.updateInvoice(id, request)));
     }

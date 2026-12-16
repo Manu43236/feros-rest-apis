@@ -16,6 +16,7 @@ public interface LeaseInvoiceService {
     List<LeaseInvoicePrefillResponse> prefillByClient(Long clientId, LocalDate from, LocalDate to);
     LeaseInvoiceResponse create(Long leaseId, LeaseInvoiceRequest request);
     LeaseInvoiceResponse createForClient(LeaseInvoiceClientRequest request);
+    LeaseInvoiceResponse update(Long id, LeaseInvoiceClientRequest request);
     List<LeaseInvoiceResponse> getByLease(Long leaseId);
     LeaseInvoiceResponse getById(Long id);
     LeaseInvoiceAnnexureResponse getAnnexure(Long id);

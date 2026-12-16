@@ -210,6 +210,49 @@ public class LeaseInvoiceServiceImpl implements LeaseInvoiceService {
         return toResponse(invoiceRepository.save(invoice));
     }
 
+    // ── Full add-style edit (client-level) — DRAFT only, SENT+ locked ────────────
+
+    @Override
+    @Transactional
+    public LeaseInvoiceResponse update(Long id, LeaseInvoiceClientRequest req) {
+        LeaseInvoice invoice = findById(id);
+        if (invoice.getStatus() != EquipmentInvoiceStatus.DRAFT) {
+            throw new FerosException("Only DRAFT invoices can be edited", HttpStatus.BAD_REQUEST);
+        }
+        validatePeriod(req.getBillingPeriodStart(), req.getBillingPeriodEnd());
+
+        // Drop current lines first so the "already invoiced" guard doesn't flag this invoice's own vehicles.
+        invoice.getItems().clear();
+        invoiceRepository.saveAndFlush(invoice);
+
+        Map<Long, String> invoiced = invoicedAssignmentMap(
+                invoice.getClient().getId(), req.getBillingPeriodStart(), req.getBillingPeriodEnd());
+        for (LeaseInvoiceItemRequest item : req.getItems()) {
+            String existing = item.getLeaseVehicleAssignmentId() != null
+                    ? invoiced.get(item.getLeaseVehicleAssignmentId()) : null;
+            if (existing != null) {
+                throw new FerosException(
+                        (item.getRegistrationNumber() != null ? item.getRegistrationNumber() + " is" : "A vehicle is")
+                                + " already invoiced for this period on " + existing,
+                        HttpStatus.BAD_REQUEST);
+            }
+        }
+
+        invoice.setInvoiceDate(req.getInvoiceDate());
+        invoice.setDueDate(req.getDueDate());
+        invoice.setBillingPeriodStart(req.getBillingPeriodStart());
+        invoice.setBillingPeriodEnd(req.getBillingPeriodEnd());
+        invoice.setCgstPercentage(nvl(req.getCgstPercentage()));
+        invoice.setSgstPercentage(nvl(req.getSgstPercentage()));
+        invoice.setIgstPercentage(nvl(req.getIgstPercentage()));
+        invoice.setRoundOff(nvl(req.getRoundOff()));
+        invoice.setNotes(req.getNotes());
+
+        addItems(invoice, req.getItems());
+        computeTotals(invoice);
+        return toResponse(invoiceRepository.save(invoice));
+    }
+
     private void validatePeriod(LocalDate start, LocalDate end) {
         if (end.isAfter(LocalDate.now()))
             throw new FerosException("Billing period end cannot be in the future", HttpStatus.BAD_REQUEST);

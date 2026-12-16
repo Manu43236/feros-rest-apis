@@ -169,6 +169,7 @@ public class EquipmentInvoiceServiceImpl implements EquipmentInvoiceService {
         invoice.setGstType(req.getGstType());
         invoice.setRetentionPercent(req.getRetentionPercent());
         invoice.setTdsPercent(req.getTdsPercent());
+        invoice.setRoundOff(req.getRoundOff() != null ? req.getRoundOff() : BigDecimal.ZERO);
         invoice.setNotes(req.getNotes());
 
         invoice.getItems().clear();

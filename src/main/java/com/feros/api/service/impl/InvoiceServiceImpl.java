@@ -3,7 +3,6 @@ package com.feros.api.service.impl;
 import com.feros.api.util.TimeUtil;
 import com.feros.api.dto.request.CreateInvoiceRequest;
 import com.feros.api.dto.request.InvoicePaymentRequest;
-import com.feros.api.dto.request.UpdateInvoiceRequest;
 import com.feros.api.dto.request.UpdateInvoiceStatusRequest;
 import com.feros.api.dto.response.InvoiceLrResponse;
 import com.feros.api.dto.response.InvoicePaymentResponse;
@@ -85,22 +84,6 @@ public class InvoiceServiceImpl implements InvoiceService {
                 .findByIdAndTenantIdAndIsActiveTrue(request.getClientId(), tenantId)
                 .orElseThrow(() -> new FerosException("Client not found", HttpStatus.NOT_FOUND));
 
-        // Validate all LRs belong to this client and not already invoiced
-        List<Lr> lrs = new ArrayList<>();
-        for (Long lrId : request.getLrIds()) {
-            if (invoiceLrRepository.existsByLrIdAndIsActiveTrue(lrId)) {
-                throw new FerosException("LR " + lrId + " is already invoiced", HttpStatus.CONFLICT);
-            }
-            Lr lr = lrRepository.findByIdAndTenantIdAndIsActiveTrue(lrId, tenantId)
-                    .orElseThrow(() -> new FerosException("LR " + lrId + " not found",
-                            HttpStatus.NOT_FOUND));
-            if (!lr.getOrder().getEffectiveBillingClient().getId().equals(client.getId())) {
-                throw new FerosException("LR " + lrId + " is not billed to this client",
-                        HttpStatus.BAD_REQUEST);
-            }
-            lrs.add(lr);
-        }
-
         // Create invoice
         Invoice invoice = Invoice.builder()
                 .tenant(tenant)
@@ -124,31 +107,69 @@ public class InvoiceServiceImpl implements InvoiceService {
 
         Invoice savedInvoice = invoiceRepository.save(invoice);
 
-        // Create invoice LR items and calculate amounts
-        BigDecimal subtotal = BigDecimal.ZERO;
+        rebuildLrItemsAndTotals(savedInvoice, client, request, tenant, tenantId);
 
+        return mapToInvoiceResponse(savedInvoice);
+    }
+
+    /**
+     * Full add-style edit: only while DRAFT. Re-selects LRs, tax, round-off and dates, then
+     * recomputes the invoice exactly like creation. SENT+ invoices are locked.
+     */
+    @Override
+    @Transactional
+    public InvoiceResponse updateInvoice(Long id, CreateInvoiceRequest request) {
+        Long tenantId = getCurrentTenantId();
+        Tenant tenant = getCurrentTenant();
+        Invoice invoice = invoiceRepository.findByIdAndTenantIdAndIsActiveTrue(id, tenantId)
+                .orElseThrow(() -> new FerosException("Invoice not found", HttpStatus.NOT_FOUND));
+        if (invoice.getInvoiceStatus() != InvoiceStatus.DRAFT) {
+            throw new FerosException("Only DRAFT invoices can be edited", HttpStatus.BAD_REQUEST);
+        }
+
+        // Drop existing LR rows so the re-selected LRs clear the already-invoiced guard.
+        invoiceLrRepository.deleteAll(invoiceLrRepository.findByInvoiceIdAndIsActiveTrue(id));
+        invoiceLrRepository.flush();
+
+        if (request.getInvoiceDate() != null) invoice.setInvoiceDate(request.getInvoiceDate());
+        invoice.setDueDate(request.getDueDate());
+        invoice.setRemarks(request.getRemarks());
+
+        // Client is fixed once the invoice number is issued — edit only re-selects that client's LRs.
+        rebuildLrItemsAndTotals(invoice, invoice.getClient(), request, tenant, tenantId);
+        return mapToInvoiceResponse(invoiceRepository.save(invoice));
+    }
+
+    /** Validates/loads the requested LRs, (re)builds InvoiceLr rows and recomputes subtotal, tax,
+     *  round-off and totals onto the given saved invoice. Shared by create and full edit. */
+    private void rebuildLrItemsAndTotals(Invoice savedInvoice, Client client,
+                                         CreateInvoiceRequest request, Tenant tenant, Long tenantId) {
+        // Validate all LRs belong to this client and not already invoiced
+        List<Lr> lrs = new ArrayList<>();
+        for (Long lrId : request.getLrIds()) {
+            if (invoiceLrRepository.existsByLrIdAndIsActiveTrue(lrId)) {
+                throw new FerosException("LR " + lrId + " is already invoiced", HttpStatus.CONFLICT);
+            }
+            Lr lr = lrRepository.findByIdAndTenantIdAndIsActiveTrue(lrId, tenantId)
+                    .orElseThrow(() -> new FerosException("LR " + lrId + " not found", HttpStatus.NOT_FOUND));
+            if (!lr.getOrder().getEffectiveBillingClient().getId().equals(client.getId())) {
+                throw new FerosException("LR " + lrId + " is not billed to this client", HttpStatus.BAD_REQUEST);
+            }
+            lrs.add(lr);
+        }
+
+        BigDecimal subtotal = BigDecimal.ZERO;
         for (Lr lr : lrs) {
             Order order = lr.getOrder();
-
-            // Calculate freight amount
             BigDecimal freightAmount = calculateFreightAmount(lr, order);
-
-            // Calculate LR charges total
             BigDecimal chargesAmount = lrChargeRepository.findByLrIdAndIsActiveTrue(lr.getId())
-                    .stream()
-                    .map(LrCharge::getAmount)
+                    .stream().map(LrCharge::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal checkpostFineAmount = lrCheckpostRepository.findByLrIdAndIsActiveTrue(lr.getId())
+                    .stream().map(c -> c.getFineAmount() != null ? c.getFineAmount() : BigDecimal.ZERO)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-            // Calculate checkpost fines total
-            BigDecimal checkpostFineAmount = lrCheckpostRepository
-                    .findByLrIdAndIsActiveTrue(lr.getId())
-                    .stream()
-                    .map(c -> c.getFineAmount() != null ? c.getFineAmount() : BigDecimal.ZERO)
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-
             BigDecimal lrTotal = freightAmount.add(chargesAmount).add(checkpostFineAmount);
 
-            InvoiceLr invoiceLr = InvoiceLr.builder()
+            invoiceLrRepository.save(InvoiceLr.builder()
                     .tenant(tenant)
                     .invoice(savedInvoice)
                     .lr(lr)
@@ -158,15 +179,12 @@ public class InvoiceServiceImpl implements InvoiceService {
                     .checkpostFineAmount(checkpostFineAmount)
                     .totalAmount(lrTotal)
                     .isActive(true)
-                    .build();
-
-            invoiceLrRepository.save(invoiceLr);
+                    .build());
             subtotal = subtotal.add(lrTotal);
         }
 
         // Apply tax: either IGST (inter-state) or CGST+SGST (intra-state)
-        BigDecimal igstPct = request.getIgstPercentage() != null
-                ? request.getIgstPercentage() : BigDecimal.ZERO;
+        BigDecimal igstPct = request.getIgstPercentage() != null ? request.getIgstPercentage() : BigDecimal.ZERO;
         BigDecimal cgstPct = BigDecimal.ZERO;
         BigDecimal sgstPct = BigDecimal.ZERO;
         BigDecimal cgstAmt = BigDecimal.ZERO;
@@ -174,21 +192,16 @@ public class InvoiceServiceImpl implements InvoiceService {
         BigDecimal igstAmt = BigDecimal.ZERO;
 
         if (igstPct.compareTo(BigDecimal.ZERO) > 0) {
-            // Inter-state: IGST only
-            igstAmt = subtotal.multiply(igstPct)
-                    .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+            igstAmt = subtotal.multiply(igstPct).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
         } else {
-            // Intra-state: CGST + SGST
             cgstPct = request.getCgstPercentage() != null ? request.getCgstPercentage() : BigDecimal.ZERO;
             sgstPct = request.getSgstPercentage() != null ? request.getSgstPercentage() : BigDecimal.ZERO;
-            cgstAmt = subtotal.multiply(cgstPct)
-                    .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
-            sgstAmt = subtotal.multiply(sgstPct)
-                    .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+            cgstAmt = subtotal.multiply(cgstPct).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+            sgstAmt = subtotal.multiply(sgstPct).divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
         }
         BigDecimal taxAmt = cgstAmt.add(sgstAmt).add(igstAmt);
         BigDecimal roundOff = request.getRoundOff() != null ? request.getRoundOff() : BigDecimal.ZERO;
-        BigDecimal total  = subtotal.add(taxAmt).add(roundOff);
+        BigDecimal total = subtotal.add(taxAmt).add(roundOff);
 
         savedInvoice.setSubtotal(subtotal);
         savedInvoice.setRoundOff(roundOff);
@@ -202,8 +215,6 @@ public class InvoiceServiceImpl implements InvoiceService {
         savedInvoice.setTotalAmount(total);
         savedInvoice.setBalanceDue(total);
         invoiceRepository.save(savedInvoice);
-
-        return mapToInvoiceResponse(savedInvoice);
     }
 
     private BigDecimal calculateFreightAmount(Lr lr, Order order) {
@@ -331,19 +342,6 @@ public class InvoiceServiceImpl implements InvoiceService {
     public List<InvoicePaymentResponse> getPayments(Long id) {
         return invoicePaymentRepository.findByInvoiceIdAndIsActiveTrue(id)
                 .stream().map(this::mapToPaymentResponse).toList();
-    }
-
-    @Override
-    @Transactional
-    public InvoiceResponse updateInvoice(Long id, UpdateInvoiceRequest request) {
-        Invoice invoice = invoiceRepository
-                .findByIdAndTenantIdAndIsActiveTrue(id, getCurrentTenantId())
-                .orElseThrow(() -> new FerosException("Invoice not found", HttpStatus.NOT_FOUND));
-
-        if (request.getDueDate() != null) invoice.setDueDate(request.getDueDate());
-        if (request.getRemarks() != null) invoice.setRemarks(request.getRemarks());
-
-        return mapToInvoiceResponse(invoiceRepository.save(invoice));
     }
 
     @Override

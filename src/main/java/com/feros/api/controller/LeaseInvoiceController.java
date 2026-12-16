@@ -70,6 +70,14 @@ public class LeaseInvoiceController {
                 invoiceService.createForClient(request)));
     }
 
+    @PutMapping("/api/v1/vehicle-leases/invoices/{id}")
+    @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'OFFICE_STAFF')")
+    public ResponseEntity<ApiResponse<LeaseInvoiceResponse>> update(
+            @PathVariable Long id, @Valid @RequestBody LeaseInvoiceClientRequest request) {
+        return ResponseEntity.ok(ApiResponse.success("Invoice updated",
+                invoiceService.update(id, request)));
+    }
+
     @GetMapping("/api/v1/vehicle-leases/{leaseId}/invoices")
     @PreAuthorize("hasAnyRole('SUPER_ADMIN', 'ADMIN', 'OFFICE_STAFF', 'SUPERVISOR')")
     public ResponseEntity<ApiResponse<List<LeaseInvoiceResponse>>> getByLease(@PathVariable Long leaseId) {
