@@ -620,13 +620,27 @@ public class ReportController {
             @RequestParam(defaultValue = "csv") String format) {
         List<AttendanceSummaryRow> rows = reportService.getAttendanceSummary(startDate, endDate);
         String[] headers = {"Employee", "Role", "Vehicle", "Present", "Absent", "Leave", "Half Day", "Other", "Total", "Present %"};
-        List<String[]> data = rows.stream().map(r -> new String[]{
+        List<String[]> data = new java.util.ArrayList<>(rows.stream().map(r -> new String[]{
                 r.getEmployeeName(), r.getRole(), safe(r.getVehicleRegistrationNumber()),
                 String.valueOf(r.getPresentDays()), String.valueOf(r.getAbsentDays()),
                 String.valueOf(r.getLeaveDays()), String.valueOf(r.getHalfDays()),
                 String.valueOf(r.getOtherDays()), String.valueOf(r.getTotalRecords()),
                 r.getPresentPercent() + "%"
-        }).toList();
+        }).toList());
+        if (!rows.isEmpty()) {
+            long present = rows.stream().mapToLong(AttendanceSummaryRow::getPresentDays).sum();
+            long total = rows.stream().mapToLong(AttendanceSummaryRow::getTotalRecords).sum();
+            data.add(new String[]{
+                    "Total", "", "",
+                    String.valueOf(present),
+                    String.valueOf(rows.stream().mapToLong(AttendanceSummaryRow::getAbsentDays).sum()),
+                    String.valueOf(rows.stream().mapToLong(AttendanceSummaryRow::getLeaveDays).sum()),
+                    String.valueOf(rows.stream().mapToLong(AttendanceSummaryRow::getHalfDays).sum()),
+                    String.valueOf(rows.stream().mapToLong(AttendanceSummaryRow::getOtherDays).sum()),
+                    String.valueOf(total),
+                    (total > 0 ? Math.round(present * 100.0 / total) : 0) + "%"
+            });
+        }
         return export("attendance-summary-" + startDate + "-" + endDate,
                 "Attendance Summary — " + startDate + " to " + endDate, headers, data, format);
     }
