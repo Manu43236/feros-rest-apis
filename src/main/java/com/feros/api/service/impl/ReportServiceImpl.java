@@ -492,7 +492,9 @@ public class ReportServiceImpl implements ReportService {
         Map<Long, List<VehicleMeterReading>> readingsByVehicle = readings.stream()
                 .collect(Collectors.groupingBy(m -> m.getVehicle().getId()));
 
-        return vehicles.stream().sorted(BY_VEHICLE_TYPE).map(v -> {
+        return vehicles.stream()
+                .filter(v -> !logsByVehicle.getOrDefault(v.getId(), List.of()).isEmpty())
+                .sorted(BY_VEHICLE_TYPE).map(v -> {
             List<VehicleFuelLog> vLogs = logsByVehicle.getOrDefault(v.getId(), List.of());
             List<VehicleMeterReading> vReadings = readingsByVehicle.getOrDefault(v.getId(), List.of());
 
