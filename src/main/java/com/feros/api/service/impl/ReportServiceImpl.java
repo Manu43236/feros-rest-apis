@@ -4168,13 +4168,22 @@ public class ReportServiceImpl implements ReportService {
         // resolve vehicle per person using same logic as HR attendance (max assignedFrom+createdAt + swap-dedup)
         Map<String, String> vehicleDriverMap  = new HashMap<>();
         Map<String, String> vehicleCleanerMap = new HashMap<>();
+        // present drivers/cleaners who took attendance but have NO vehicle assigned ("Empty" view)
+        List<String> unassignedDrivers  = new java.util.ArrayList<>();
+        List<String> unassignedCleaners = new java.util.ArrayList<>();
         for (Attendance att : presentRecords) {
             String reg = resolveVehicleForDate(userAssignments, leaseDriverSpans, leaseCleanerSpans, leaseHolderByVehicle, leaseCleanerHolderByVehicle, shiftCtx, att.getUser().getId(), tenantId, date);
-            if ("—".equals(reg)) continue;
             String role = primaryRole(att.getUser());
+            if ("—".equals(reg)) {
+                if ("DRIVER".equals(role))       unassignedDrivers.add(att.getUser().getName());
+                else if ("CLEANER".equals(role)) unassignedCleaners.add(att.getUser().getName());
+                continue;
+            }
             if ("DRIVER".equals(role))       vehicleDriverMap.put(reg,  att.getUser().getName());
             else if ("CLEANER".equals(role)) vehicleCleanerMap.put(reg, att.getUser().getName());
         }
+        unassignedDrivers.sort(String.CASE_INSENSITIVE_ORDER);
+        unassignedCleaners.sort(String.CASE_INSENSITIVE_ORDER);
 
         String scopeLabel = scope == TripScope.INTRA_STATE ? "Local" : "Out Station";
 
@@ -4219,7 +4228,7 @@ public class ReportServiceImpl implements ReportService {
         int drivers = (int) rows.stream().filter(r -> !"—".equals(r.getDriverName())).count();
         int cleaners = (int) rows.stream().filter(r -> !"—".equals(r.getCleanerName())).count();
         int unassigned = vehicles.size() - drivers;
-        int empty = (int) rows.stream().filter(r -> "—".equals(r.getDriverName()) && "—".equals(r.getCleanerName())).count();
+        int empty = unassignedDrivers.size() + unassignedCleaners.size();
 
         return DailyFleetAttendanceReport.builder()
                 .date(date)
@@ -4229,6 +4238,8 @@ public class ReportServiceImpl implements ReportService {
                 .cleaners(cleaners)
                 .unassigned(unassigned)
                 .empty(empty)
+                .unassignedDrivers(unassignedDrivers)
+                .unassignedCleaners(unassignedCleaners)
                 .rows(rows)
                 .build();
     }

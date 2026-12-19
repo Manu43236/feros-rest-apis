@@ -18,5 +18,7 @@ public class DailyFleetAttendanceReport {
     private int cleaners;
     private int unassigned;
     private int empty;
+    private List<String> unassignedDrivers;   // present, no vehicle — "Empty" view
+    private List<String> unassignedCleaners;
     private List<DailyFleetAttendanceRow> rows;
 }
