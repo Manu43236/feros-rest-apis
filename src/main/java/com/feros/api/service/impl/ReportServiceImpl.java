@@ -544,7 +544,7 @@ public class ReportServiceImpl implements ReportService {
     @Transactional(readOnly = true)
     public List<BreakdownReportRow> getBreakdowns(LocalDate startDate, LocalDate endDate) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
-        return breakdownRepository.findByTenantIdAndDateRange(tenantId, startDate, endDate).stream()
+        return breakdownRepository.findActiveInRange(tenantId, startDate, endDate).stream()
                 .sorted(Comparator.comparing(VehicleBreakdown::getVehicle, BY_VEHICLE_TYPE)
                         .thenComparing(VehicleBreakdown::getBreakdownDate, Comparator.nullsLast(Comparator.naturalOrder())))
                 .map(b -> {

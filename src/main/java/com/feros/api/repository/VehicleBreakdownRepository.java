@@ -35,6 +35,16 @@ public interface VehicleBreakdownRepository extends JpaRepository<VehicleBreakdo
                                                        @Param("from") LocalDate from,
                                                        @Param("to") LocalDate to);
 
+    // Breakdowns OPEN at any point in the range: started on/before range end,
+    // and not resolved before range start (null resolvedAt = still ongoing).
+    @Query("SELECT b FROM VehicleBreakdown b WHERE b.tenant.id = :tenantId AND b.isActive = true " +
+           "AND FUNCTION('DATE', b.breakdownDate) <= :to " +
+           "AND (b.resolvedAt IS NULL OR FUNCTION('DATE', b.resolvedAt) >= :from) " +
+           "ORDER BY b.breakdownDate DESC")
+    List<VehicleBreakdown> findActiveInRange(@Param("tenantId") Long tenantId,
+                                             @Param("from") LocalDate from,
+                                             @Param("to") LocalDate to);
+
     // Historical fleet status: breakdowns that were open on a given day
     // (started on/before end of day, not resolved before start of day).
     @Query("SELECT b FROM VehicleBreakdown b WHERE b.tenant.id = :tenantId AND b.isActive = true " +
