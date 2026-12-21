@@ -19,8 +19,13 @@ public class MaintenanceServiceRow {
     private String serviceType;
     private String triggeredBy;
     private String reason;
+    private String reportedBy;
+    private String technician;
     private int taskCount;
-    private BigDecimal totalCost;
+    private BigDecimal serviceCost;      // labour / estimate (service.totalCost)
+    private BigDecimal sparePartsCost;   // parts issued from inventory
+    private String sparePartsList;       // "Oil Filter ×2, Brake Pad ×1"
+    private BigDecimal totalCost;        // serviceCost + sparePartsCost
     private String status;
     private String vendorName;
     private Integer nextServiceDueOdometer;

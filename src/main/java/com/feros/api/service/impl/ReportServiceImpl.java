@@ -617,12 +617,16 @@ public class ReportServiceImpl implements ReportService {
         // Total Cost = labour/estimate (service.totalCost) + parts issued from inventory — mirrors the
         // Maintenance Cost summary so a parts-only in-house repair shows its real cost, not ₹0.
         Map<Long, BigDecimal> partsCostByServiceId = partsCostByService(services);
+        Map<Long, String> partsListByServiceId = partsListByService(services);
 
         return services
                 .stream()
                 .sorted(Comparator.comparing(VehicleService::getVehicle, BY_VEHICLE_TYPE)
                         .thenComparing(VehicleService::getServiceDate, Comparator.nullsLast(Comparator.naturalOrder())))
-                .map(s -> MaintenanceServiceRow.builder()
+                .map(s -> {
+                    BigDecimal serviceCost = s.getTotalCost() != null ? s.getTotalCost() : BigDecimal.ZERO;
+                    BigDecimal partsCost = partsCostByServiceId.getOrDefault(s.getId(), BigDecimal.ZERO);
+                    return MaintenanceServiceRow.builder()
                         .vehicleId(s.getVehicle().getId())
                         .registrationNumber(s.getVehicle().getRegistrationNumber())
                         .vehicleType(s.getVehicle().getVehicleType() != null
@@ -633,9 +637,13 @@ public class ReportServiceImpl implements ReportService {
                         .serviceType(s.getServiceType().name())
                         .triggeredBy(s.getTriggeredBy().name())
                         .reason(resolveServiceReason(s))
+                        .reportedBy(resolveServiceReporter(s))
+                        .technician(resolveServiceTechnicians(s))
                         .taskCount(s.getTasks() != null ? s.getTasks().size() : 0)
-                        .totalCost((s.getTotalCost() != null ? s.getTotalCost() : BigDecimal.ZERO)
-                                .add(partsCostByServiceId.getOrDefault(s.getId(), BigDecimal.ZERO)))
+                        .serviceCost(serviceCost)
+                        .sparePartsCost(partsCost)
+                        .sparePartsList(partsListByServiceId.getOrDefault(s.getId(), null))
+                        .totalCost(serviceCost.add(partsCost))
                         .status(s.getStatus().name())
                         .vendorName(s.getVendorName())
                         .nextServiceDueOdometer(s.getDueAtOdometer())
@@ -643,8 +651,31 @@ public class ReportServiceImpl implements ReportService {
                         .startedAt(s.getStartedAt())
                         .completedAt(s.getCompletedAt())
                         .durationLabel(resolveServiceDuration(s))
-                        .build())
+                        .build();
+                })
                 .toList();
+    }
+
+    // Reported by = breakdown reporter when breakdown-triggered; manual/scheduled services store no reporter.
+    private String resolveServiceReporter(com.feros.api.entity.VehicleService s) {
+        if (s.getBreakdown() != null && s.getBreakdown().getReportedBy() != null) {
+            return s.getBreakdown().getReportedBy().getName();
+        }
+        return null;
+    }
+
+    // Distinct assigned mechanics across the service's tasks, in task order. (lazy mechanic load is fine
+    // at report scale; fetch-join if it ever shows in slow logs)
+    private String resolveServiceTechnicians(com.feros.api.entity.VehicleService s) {
+        if (s.getTasks() == null || s.getTasks().isEmpty()) return null;
+        String names = s.getTasks().stream()
+                .map(com.feros.api.entity.VehicleServiceTask::getAssignedMechanic)
+                .filter(Objects::nonNull)
+                .map(com.feros.api.entity.User::getName)
+                .filter(n -> n != null && !n.isBlank())
+                .distinct()
+                .collect(Collectors.joining(", "));
+        return names.isBlank() ? null : names;
     }
 
     // Reason = breakdown reason text when breakdown-triggered, else free-text notes. (lazy breakdown
@@ -2306,6 +2337,22 @@ public class ReportServiceImpl implements ReportService {
                         sp -> sp.getService().getId(),
                         sp -> txCostByPartId.getOrDefault(sp.getId(), BigDecimal.ZERO),
                         BigDecimal::add));
+    }
+
+    // "Oil Filter ×2, Brake Pad ×1" per service — qty = approved if set, else requested.
+    // ponytail: separate fetch of service_parts (also loaded by partsCostByService); fine at report scale.
+    private Map<Long, String> partsListByService(List<VehicleService> services) {
+        List<Long> serviceIds = services.stream().map(VehicleService::getId).toList();
+        if (serviceIds.isEmpty()) return Map.of();
+        return servicePartRepository.findByServiceIdIn(serviceIds).stream()
+                .collect(Collectors.groupingBy(
+                        sp -> sp.getService().getId(),
+                        Collectors.mapping(sp -> {
+                            BigDecimal qty = sp.getQuantityApproved() != null
+                                    ? sp.getQuantityApproved() : sp.getQuantityRequested();
+                            String name = sp.getSparePart() != null ? sp.getSparePart().getName() : "Part";
+                            return name + " ×" + (qty != null ? qty.stripTrailingZeros().toPlainString() : "?");
+                        }, Collectors.joining(", "))));
     }
 
     @Override
