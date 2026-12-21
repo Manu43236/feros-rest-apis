@@ -612,7 +612,7 @@ public class ReportServiceImpl implements ReportService {
     public List<MaintenanceServiceRow> getMaintenanceService(LocalDate startDate, LocalDate endDate) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
         List<VehicleService> services = vehicleServiceRepository
-                .findByTenantIdAndServiceDateBetweenAndIsActiveTrue(tenantId, startDate, endDate);
+                .findActiveInRange(tenantId, startDate, endDate);
 
         // Total Cost = labour/estimate (service.totalCost) + parts issued from inventory — mirrors the
         // Maintenance Cost summary so a parts-only in-house repair shows its real cost, not ₹0.
