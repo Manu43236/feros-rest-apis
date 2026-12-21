@@ -552,28 +552,52 @@ public class ReportController {
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate startDate,
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate endDate,
             @RequestParam(defaultValue = "csv") String format,
-            @RequestParam(required = false) String vehicle) {
+            @RequestParam(required = false) String vehicle,
+            @RequestParam(required = false) String triggeredBy,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String technician) {
         List<MaintenanceServiceRow> rows = reportService.getMaintenanceService(startDate, endDate).stream()
-                .filter(r -> matches(vehicle, r.getRegistrationNumber())).toList();
-        String[] headers = {"Vehicle No.", "Type", "Service No.", "Service Date", "Completed Date",
-                "Service Type", "Triggered By", "Reason", "Tasks", "Total Cost (₹)", "Status", "Vendor",
+                .filter(r -> matches(vehicle, r.getRegistrationNumber()))
+                .filter(r -> matches(triggeredBy, r.getTriggeredBy()))
+                .filter(r -> matches(status, r.getStatus()))
+                .filter(r -> technicianMatches(technician, r.getTechnician()))
+                .toList();
+        String[] headers = {"Vehicle No.", "Vehicle Type", "Service No.", "Service Date", "Completed Date",
+                "Service Type", "Triggered By", "Reported By", "Technician", "Reason", "Tasks",
+                "Service Cost (₹)", "Parts Cost (₹)", "Spare Parts", "Total Cost (₹)", "Status", "Vendor",
                 "Next Due KM", "Raised At", "Started At", "Completed At", "Duration"};
         List<String[]> data = rows.stream().map(r -> new String[]{
                 r.getRegistrationNumber(), r.getVehicleType(),
                 safe(r.getServiceNumber()),
                 r.getServiceDate() != null ? r.getServiceDate().toString() : "—",
                 r.getCompletedDate() != null ? r.getCompletedDate().toString() : "—",
-                r.getServiceType(), r.getTriggeredBy(), safe(r.getReason()), String.valueOf(r.getTaskCount()),
+                r.getServiceType(), r.getTriggeredBy(), safe(r.getReportedBy()), safe(r.getTechnician()),
+                safe(r.getReason()), String.valueOf(r.getTaskCount()),
+                safe(r.getServiceCost()), safe(r.getSparePartsCost()), safe(r.getSparePartsList()),
                 safe(r.getTotalCost()), r.getStatus(), safe(r.getVendorName()),
                 r.getNextServiceDueOdometer() != null ? r.getNextServiceDueOdometer().toString() : "—",
                 dt(r.getRaisedAt()), dt(r.getStartedAt()), dt(r.getCompletedAt()), safe(r.getDurationLabel())
         }).toList();
         int totalTasks = rows.stream().mapToInt(MaintenanceServiceRow::getTaskCount).sum();
         List<String[]> withTotals = withTotals(data, headers.length, java.util.Map.of(
-                8, String.valueOf(totalTasks),
-                9, sumBd(rows.stream().map(MaintenanceServiceRow::getTotalCost).toList()).toPlainString()));
+                10, String.valueOf(totalTasks),
+                11, sumBd(rows.stream().map(MaintenanceServiceRow::getServiceCost).toList()).toPlainString(),
+                12, sumBd(rows.stream().map(MaintenanceServiceRow::getSparePartsCost).toList()).toPlainString(),
+                14, sumBd(rows.stream().map(MaintenanceServiceRow::getTotalCost).toList()).toPlainString()));
         return export("maintenance-service-" + startDate + "-" + endDate,
                 "Maintenance & Service — " + startDate + " to " + endDate, headers, withTotals, format);
+    }
+
+    // Technician is a joined "A, B" string — match if any selected name appears in it.
+    private boolean technicianMatches(String filter, String value) {
+        if (filter == null || filter.isBlank() || "ALL".equals(filter)) return true;
+        if (value == null) return false;
+        java.util.Set<String> names = java.util.Arrays.stream(value.split(", "))
+                .map(String::trim).collect(java.util.stream.Collectors.toSet());
+        for (String f : filter.split(",")) {
+            if (names.contains(f.trim())) return true;
+        }
+        return false;
     }
 
     // ── Attendance Daily Register ─────────────────────────────────────────────────
