@@ -491,9 +491,11 @@ public class ReportController {
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate startDate,
             @RequestParam @DateTimeFormat(pattern = DATE_FORMAT) LocalDate endDate,
             @RequestParam(defaultValue = "csv") String format,
-            @RequestParam(required = false) String vehicle) {
+            @RequestParam(required = false) String vehicle,
+            @RequestParam(required = false) String status) {
         List<BreakdownReportRow> rows = reportService.getBreakdowns(startDate, endDate).stream()
-                .filter(r -> matches(vehicle, r.getRegistrationNumber())).toList();
+                .filter(r -> matches(vehicle, r.getRegistrationNumber()))
+                .filter(r -> matches(status, r.getStatus())).toList();
         String[] headers = {"Vehicle No.", "Type", "Breakdown Date", "Location",
                 "Type", "Reason", "Status", "Days Lost", "Reported By"};
         List<String[]> data = rows.stream().map(r -> new String[]{
