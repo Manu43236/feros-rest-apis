@@ -1825,21 +1825,33 @@ public class ReportServiceImpl implements ReportService {
         Map<Long, List<Lr>> byClient = lrs.stream()
                 .collect(Collectors.groupingBy(l -> l.getOrder().getClient().getId()));
 
-        // invoices raised in the same period, grouped by client → completed (PAID) vs pending (issued, unpaid)
-        Map<Long, int[]> invoiceCountsByClient = new java.util.HashMap<>();
-        for (Invoice inv : invoiceRepository.findByTenantIdAndDateRange(tenantId, startDate, endDate)) {
-            if (inv.getClient() == null) continue;
-            int[] counts = invoiceCountsByClient.computeIfAbsent(inv.getClient().getId(), k -> new int[2]);
-            if (inv.getInvoiceStatus() == InvoiceStatus.PAID) counts[0]++;
-            else if (inv.getInvoiceStatus() == InvoiceStatus.SENT
-                    || inv.getInvoiceStatus() == InvoiceStatus.PARTIALLY_PAID
-                    || inv.getInvoiceStatus() == InvoiceStatus.OVERDUE) counts[1]++;
+        // Invoice counts come from the invoices that actually bill THESE trips' LRs (via invoice_lrs),
+        // not from invoices merely dated in the window — an invoice is often raised after the trip, so a
+        // date-window match counted 0. Keyed by LR so counts align with the scope-filtered LR set.
+        // completed = PAID invoice; pending = any non-paid, non-cancelled invoice (DRAFT/SENT/PART/OVERDUE).
+        Map<Long, Invoice> invoiceByLrId = new java.util.HashMap<>();
+        for (InvoiceLr il : invoiceLrRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate)) {
+            if (il.getInvoice() != null && il.getLr() != null) {
+                invoiceByLrId.put(il.getLr().getId(), il.getInvoice());
+            }
         }
 
         return byClient.entrySet().stream().map(entry -> {
             List<Lr> cLrs = entry.getValue();
             Client client = cLrs.get(0).getOrder().getClient();
-            int[] invCounts = invoiceCountsByClient.getOrDefault(client.getId(), new int[2]);
+
+            // distinct invoices billing this client's LRs in the period → bucket by status
+            Map<Long, InvoiceStatus> clientInvoices = new java.util.HashMap<>();
+            for (Lr l : cLrs) {
+                Invoice inv = invoiceByLrId.get(l.getId());
+                if (inv != null) clientInvoices.put(inv.getId(), inv.getInvoiceStatus());
+            }
+            int completedInv = 0, pendingInv = 0;
+            for (InvoiceStatus st : clientInvoices.values()) {
+                if (st == InvoiceStatus.PAID) completedInv++;
+                else if (st != InvoiceStatus.CANCELLED) pendingInv++;
+            }
+            int[] invCounts = { completedInv, pendingInv };
 
             return ClientTripSummaryRow.builder()
                     .clientId(client.getId())
