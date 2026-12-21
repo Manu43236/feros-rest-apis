@@ -99,52 +99,55 @@ public class TyreServiceImpl implements TyreService {
         Long tenantId = SecurityUtil.getCurrentTenantId();
         Tenant tenant = getTenant(tenantId);
 
-        if (request.getSerialNumbers() == null || request.getSerialNumbers().isEmpty()) {
-            throw new FerosException("At least one serial number is required", HttpStatus.BAD_REQUEST);
+        List<TyreBulkRequest.Item> items = request.getTyres() == null ? List.of()
+                : request.getTyres().stream()
+                    .filter(i -> i.getSerialNumber() != null && !i.getSerialNumber().trim().isEmpty())
+                    .toList();
+        if (items.isEmpty()) {
+            throw new FerosException("At least one tyre with a serial number is required", HttpStatus.BAD_REQUEST);
         }
 
-        // Deduplicate within the batch
-        List<String> serials = request.getSerialNumbers().stream()
-                .map(String::trim).filter(s -> !s.isEmpty()).distinct().toList();
-
-        // Check for duplicates against existing DB records in one query
-        serials.forEach(serial ->
+        // Duplicate serials within the batch
+        Set<String> seen = new HashSet<>();
+        items.forEach(i -> {
+            String serial = i.getSerialNumber().trim();
+            if (!seen.add(serial)) {
+                throw new FerosException("Duplicate serial number in batch: " + serial, HttpStatus.BAD_REQUEST);
+            }
             tyreRepository.findByTenantIdAndSerialNumberAndIsActiveTrue(tenantId, serial)
-                .ifPresent(t -> { throw new FerosException("Serial number already exists: " + serial, HttpStatus.CONFLICT); })
-        );
+                .ifPresent(t -> { throw new FerosException("Serial number already exists: " + serial, HttpStatus.CONFLICT); });
+        });
 
+        // Common to the whole batch
         TyrePurchaseCondition condition = request.getPurchaseCondition() != null
                 ? request.getPurchaseCondition() : TyrePurchaseCondition.NEW;
-
         BigDecimal startingKm = (request.getKmAtPurchase() != null && request.getKmAtPurchase().compareTo(BigDecimal.ZERO) > 0)
                 ? request.getKmAtPurchase() : BigDecimal.ZERO;
-
         int startingRetreadCount = (request.getRetreadCountAtPurchase() != null && request.getRetreadCountAtPurchase() > 0)
                 ? request.getRetreadCountAtPurchase() : 0;
+        LocalDate purchaseDate = request.getPurchaseDate();
+        LocalDate baseDate = purchaseDate != null ? purchaseDate : TimeUtil.today();
 
-        LocalDate baseDate = request.getPurchaseDate() != null ? request.getPurchaseDate() : TimeUtil.today();
-        LocalDate expiryDate = request.getTyreLifeYears() != null ? baseDate.plusYears(request.getTyreLifeYears()) : null;
-
-        List<Tyre> tyres = serials.stream().map(serial -> Tyre.builder()
+        List<Tyre> tyres = items.stream().map(i -> Tyre.builder()
                 .tenant(tenant)
-                .serialNumber(serial)
-                .brand(request.getBrand())
-                .size(request.getSize())
-                .tyreType(request.getTyreType())
-                .plyRating(request.getPlyRating())
-                .purchaseDate(request.getPurchaseDate())
-                .purchaseCost(request.getPurchaseCost())
+                .serialNumber(i.getSerialNumber().trim())
+                .brand(i.getBrand())
+                .size(i.getSize())
+                .tyreType(i.getTyreType())
+                .plyRating(i.getPlyRating())
+                .purchaseDate(purchaseDate)
+                .purchaseCost(i.getPurchaseCost())
                 .status(TyreStatus.IN_STOCK)
                 .purchaseCondition(condition)
                 .kmAtPurchase(startingKm)
                 .retreadCount(startingRetreadCount)
                 .totalLifetimeKm(startingKm)
-                .tyreLifeYears(request.getTyreLifeYears())
-                .expiryDate(expiryDate)
-                .maxLifetimeKm(request.getMaxLifetimeKm())
+                .tyreLifeYears(i.getTyreLifeYears())
+                .expiryDate(i.getTyreLifeYears() != null ? baseDate.plusYears(i.getTyreLifeYears()) : null)
+                .maxLifetimeKm(i.getMaxLifetimeKm())
                 .supplierName(request.getSupplierName())
                 .invoiceNumber(request.getInvoiceNumber())
-                .notes(request.getNotes())
+                .notes(i.getNotes())
                 .isActive(true)
                 .build()
         ).toList();

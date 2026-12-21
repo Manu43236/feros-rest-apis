@@ -10,24 +10,27 @@ import java.util.List;
 
 @Data
 public class TyreBulkRequest {
-    // Serial numbers — one tyre created per entry
-    private List<String> serialNumbers;
-
-    // Common specs shared across all tyres in the batch
-    private String brand;
-    private String size;
-    private TyreType tyreType;
-    private String plyRating;
-    private LocalDate purchaseDate;
-    private BigDecimal purchaseCost;
-    private Integer tyreLifeYears;
-    private BigDecimal maxLifetimeKm;
+    // Common to the whole batch
     private TyrePurchaseCondition purchaseCondition;
     private BigDecimal kmAtPurchase;
     private Integer retreadCountAtPurchase;
-    private String notes;
-
-    // Purchase reference — common to the batch
+    private LocalDate purchaseDate;
     private String supplierName;
     private String invoiceNumber;
+
+    // One entry per tyre — each carries its own specs
+    private List<Item> tyres;
+
+    @Data
+    public static class Item {
+        private String serialNumber;
+        private String brand;
+        private String size;
+        private TyreType tyreType;
+        private String plyRating;
+        private BigDecimal purchaseCost;
+        private Integer tyreLifeYears;
+        private BigDecimal maxLifetimeKm;
+        private String notes;
+    }
 }
