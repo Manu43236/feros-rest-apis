@@ -205,7 +205,9 @@ public class LrServiceImpl implements LrService {
 
         boolean weightChanging = (request.getLoadedWeight() != null && !request.getLoadedWeight().equals(lr.getLoadedWeight()))
                 || (request.getDeliveredWeight() != null && !request.getDeliveredWeight().equals(lr.getDeliveredWeight()));
-        if (weightChanging && invoiceLrRepository.existsByLrIdAndIsActiveTrue(lr.getId())) {
+        // Super admin can override the invoice lock and edit anything (incl. delivered/invoiced LRs).
+        if (weightChanging && invoiceLrRepository.existsByLrIdAndIsActiveTrue(lr.getId())
+                && !SecurityUtil.isSuperAdminOrImpersonating()) {
             throw new FerosException(
                     "Weight cannot be changed — this LR is already invoiced. Cancel the invoice first, then edit the LR.",
                     HttpStatus.BAD_REQUEST);
