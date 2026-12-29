@@ -20,7 +20,7 @@ import com.feros.api.repository.*;
 import com.feros.api.service.ReportService;
 import com.feros.api.service.StaffVehicleDayResolver;
 import com.feros.api.exception.FerosException;
-import com.feros.api.util.FreightUtil;
+import com.feros.api.enums.FreightRateType;
 import com.feros.api.util.SecurityUtil;
 import com.feros.api.util.TimeUtil;
 import lombok.RequiredArgsConstructor;
@@ -1518,8 +1518,21 @@ public class ReportServiceImpl implements ReportService {
         return lrRepository.findByTenantIdAndLrStatusAndDateRange(tenantId, LrStatus.DELIVERED, start, end);
     }
 
+    /** Actual income for one delivered LR = delivered qty × rate (PER_TON), always on DELIVERED weight. */
     private static BigDecimal lrFreight(Lr lr) {
-        return FreightUtil.calculateFreight(lr, lr.getOrder());
+        com.feros.api.entity.Order o = lr.getOrder();
+        if (o.getFreightRate() == null) return BigDecimal.ZERO;
+        if (o.getFreightRateType() == FreightRateType.PER_TON) {
+            BigDecimal w = lr.getDeliveredWeight() != null ? lr.getDeliveredWeight()
+                    : (lr.getLoadedWeight() != null ? lr.getLoadedWeight() : lr.getAllocatedWeight());
+            return w != null ? o.getFreightRate().multiply(w) : BigDecimal.ZERO;
+        }
+        if (o.getFreightRateType() == FreightRateType.PER_TRIP) return o.getFreightRate();
+        // PER_KM
+        if (o.getRoute() != null && o.getRoute().getDistanceInKm() != null) {
+            return o.getFreightRate().multiply(o.getRoute().getDistanceInKm());
+        }
+        return o.getFreightRate();
     }
 
     private BigDecimal deliveredRevenue(Long tenantId, LocalDate start, LocalDate end) {
@@ -1527,14 +1540,28 @@ public class ReportServiceImpl implements ReportService {
                 .map(ReportServiceImpl::lrFreight).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    /** Delivered freight per order = Σ FreightUtil over DELIVERED LRs (actual value, not booked). */
-    private Map<Long, BigDecimal> deliveredFreightByOrder(List<Long> orderIds) {
-        if (orderIds.isEmpty()) return Map.of();
-        return lrRepository.findByOrderIdInAndIsActiveTrue(orderIds).stream()
-                .filter(l -> l.getLrStatus() == LrStatus.DELIVERED)
-                .collect(Collectors.groupingBy(l -> l.getOrder().getId(),
-                        Collectors.reducing(BigDecimal.ZERO,
-                                l -> FreightUtil.calculateFreight(l, l.getOrder()), BigDecimal::add)));
+    /** Order Register value: PER_TON = delivered qty × rate (ties to the Delivered Qty column);
+     *  PER_TRIP/PER_KM = Σ freight over DELIVERED LRs. Not the booked value. */
+    private Map<Long, BigDecimal> deliveredFreightByOrder(List<com.feros.api.entity.Order> orders) {
+        List<Long> ids = orders.stream().map(com.feros.api.entity.Order::getId).toList();
+        Map<Long, List<Lr>> deliveredByOrder = ids.isEmpty() ? Map.of()
+                : lrRepository.findByOrderIdInAndIsActiveTrue(ids).stream()
+                        .filter(l -> l.getLrStatus() == LrStatus.DELIVERED)
+                        .collect(Collectors.groupingBy(l -> l.getOrder().getId()));
+        Map<Long, BigDecimal> out = new java.util.HashMap<>();
+        for (com.feros.api.entity.Order o : orders) {
+            BigDecimal value;
+            if (o.getFreightRateType() == FreightRateType.PER_TON) {
+                BigDecimal qty = o.getTotalWeightFulfilled() != null ? o.getTotalWeightFulfilled() : BigDecimal.ZERO;
+                BigDecimal rate = o.getFreightRate() != null ? o.getFreightRate() : BigDecimal.ZERO;
+                value = qty.multiply(rate);
+            } else {
+                value = deliveredByOrder.getOrDefault(o.getId(), List.of()).stream()
+                        .map(ReportServiceImpl::lrFreight).reduce(BigDecimal.ZERO, BigDecimal::add);
+            }
+            out.put(o.getId(), value);
+        }
+        return out;
     }
 
     @Override
@@ -1547,7 +1574,7 @@ public class ReportServiceImpl implements ReportService {
 
         List<Long> ids = orders.stream().map(com.feros.api.entity.Order::getId).toList();
         Map<Long, BigDecimal[]> ledger = ledgerByOrder(ids);
-        Map<Long, BigDecimal> deliveredValue = deliveredFreightByOrder(ids);
+        Map<Long, BigDecimal> deliveredValue = deliveredFreightByOrder(orders);
         java.util.Set<Long> invoiced = ids.isEmpty()
                 ? java.util.Set.of()
                 : new java.util.HashSet<>(invoiceLrRepository.findInvoicedOrderIds(ids));
