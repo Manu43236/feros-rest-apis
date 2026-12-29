@@ -1540,27 +1540,27 @@ public class ReportServiceImpl implements ReportService {
                 .map(ReportServiceImpl::lrFreight).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
-    /** Order Register value: PER_TON = delivered qty × rate (ties to the Delivered Qty column);
-     *  PER_TRIP/PER_KM = Σ freight over DELIVERED LRs. Not the booked value. */
-    private Map<Long, BigDecimal> deliveredFreightByOrder(List<com.feros.api.entity.Order> orders) {
-        List<Long> ids = orders.stream().map(com.feros.api.entity.Order::getId).toList();
-        Map<Long, List<Lr>> deliveredByOrder = ids.isEmpty() ? Map.of()
-                : lrRepository.findByOrderIdInAndIsActiveTrue(ids).stream()
+    /** Delivered-only quantity + freight for one order (DELIVERED LRs only — excludes in-transit/allocated). */
+    private record DeliveredAgg(BigDecimal qty, BigDecimal value) {}
+
+    private static BigDecimal deliveredWeight(Lr lr) {
+        BigDecimal w = lr.getDeliveredWeight() != null ? lr.getDeliveredWeight()
+                : (lr.getLoadedWeight() != null ? lr.getLoadedWeight() : lr.getAllocatedWeight());
+        return w != null ? w : BigDecimal.ZERO;
+    }
+
+    /** Per-order delivered qty + value from DELIVERED LRs only (Order Register). */
+    private Map<Long, DeliveredAgg> deliveredAggByOrder(List<Long> orderIds) {
+        Map<Long, List<Lr>> deliveredByOrder = orderIds.isEmpty() ? Map.of()
+                : lrRepository.findByOrderIdInAndIsActiveTrue(orderIds).stream()
                         .filter(l -> l.getLrStatus() == LrStatus.DELIVERED)
                         .collect(Collectors.groupingBy(l -> l.getOrder().getId()));
-        Map<Long, BigDecimal> out = new java.util.HashMap<>();
-        for (com.feros.api.entity.Order o : orders) {
-            BigDecimal value;
-            if (o.getFreightRateType() == FreightRateType.PER_TON) {
-                BigDecimal qty = o.getTotalWeightFulfilled() != null ? o.getTotalWeightFulfilled() : BigDecimal.ZERO;
-                BigDecimal rate = o.getFreightRate() != null ? o.getFreightRate() : BigDecimal.ZERO;
-                value = qty.multiply(rate);
-            } else {
-                value = deliveredByOrder.getOrDefault(o.getId(), List.of()).stream()
-                        .map(ReportServiceImpl::lrFreight).reduce(BigDecimal.ZERO, BigDecimal::add);
-            }
-            out.put(o.getId(), value);
-        }
+        Map<Long, DeliveredAgg> out = new java.util.HashMap<>();
+        deliveredByOrder.forEach((orderId, lrs) -> {
+            BigDecimal qty = lrs.stream().map(ReportServiceImpl::deliveredWeight).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal value = lrs.stream().map(ReportServiceImpl::lrFreight).reduce(BigDecimal.ZERO, BigDecimal::add);
+            out.put(orderId, new DeliveredAgg(qty, value));
+        });
         return out;
     }
 
@@ -1574,14 +1574,16 @@ public class ReportServiceImpl implements ReportService {
 
         List<Long> ids = orders.stream().map(com.feros.api.entity.Order::getId).toList();
         Map<Long, BigDecimal[]> ledger = ledgerByOrder(ids);
-        Map<Long, BigDecimal> deliveredValue = deliveredFreightByOrder(orders);
+        Map<Long, DeliveredAgg> delivered = deliveredAggByOrder(ids);
         java.util.Set<Long> invoiced = ids.isEmpty()
                 ? java.util.Set.of()
                 : new java.util.HashSet<>(invoiceLrRepository.findInvoicedOrderIds(ids));
 
         return orders.stream().map(o -> {
             BigDecimal[] led = ledger.get(o.getId());
-            BigDecimal value = deliveredValue.getOrDefault(o.getId(), BigDecimal.ZERO);
+            DeliveredAgg agg = delivered.getOrDefault(o.getId(), new DeliveredAgg(BigDecimal.ZERO, BigDecimal.ZERO));
+            BigDecimal deliveredQty = agg.qty();
+            BigDecimal value = agg.value();
             return OrderRegisterRow.builder()
                 .orderId(o.getId())
                 .orderNumber(o.getOrderNumber())
@@ -1594,14 +1596,14 @@ public class ReportServiceImpl implements ReportService {
                 .toCity(o.getDestinationCity() != null ? o.getDestinationCity().getName() : "—")
                 .toState(o.getDestinationState() != null ? o.getDestinationState().getName() : "—")
                 .totalWeight(o.getTotalWeight())
-                .totalWeightFulfilled(o.getTotalWeightFulfilled())
+                .totalWeightFulfilled(deliveredQty)  // DELIVERED LRs only (excludes in-transit/allocated)
                 .freightRateType(o.getFreightRateType() != null ? o.getFreightRateType().name() : "—")
                 .freightRate(o.getFreightRate())
                 .totalFreightAmount(value)  // delivered qty × rate (actual), not booked
                 .orderStatus(o.getOrderStatus() != null ? o.getOrderStatus().name() : "—")
                 .orderPaymentStatus(o.getOrderPaymentStatus() != null ? o.getOrderPaymentStatus().name() : "—")
                 .shortfallWeight(o.getShortCloseReason() != null && o.getTotalWeight() != null
-                        ? o.getTotalWeight().subtract(o.getTotalWeightFulfilled() != null ? o.getTotalWeightFulfilled() : BigDecimal.ZERO)
+                        ? o.getTotalWeight().subtract(deliveredQty)
                         : null)
                 .shortCloseReason(o.getShortCloseReason() != null ? o.getShortCloseReason().name() : null)
                 .invoiceStatus(invoiced.contains(o.getId()) ? "INVOICED" : "NOT_INVOICED")
