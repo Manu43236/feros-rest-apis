@@ -20,6 +20,7 @@ import com.feros.api.repository.*;
 import com.feros.api.service.ReportService;
 import com.feros.api.service.StaffVehicleDayResolver;
 import com.feros.api.exception.FerosException;
+import com.feros.api.util.FreightUtil;
 import com.feros.api.util.SecurityUtil;
 import com.feros.api.util.TimeUtil;
 import lombok.RequiredArgsConstructor;
@@ -1502,11 +1503,38 @@ public class ReportServiceImpl implements ReportService {
         return m;
     }
 
-    /** Balance pending for an order = value − received − deductions. value = persisted totalFreightAmount. */
-    private static BigDecimal orderBalance(com.feros.api.entity.Order o, BigDecimal[] ledger) {
-        BigDecimal value = o.getTotalFreightAmount() != null ? o.getTotalFreightAmount() : BigDecimal.ZERO;
+    /** Balance pending for an order = value − received − deductions. Caller supplies the value basis. */
+    private static BigDecimal orderBalance(BigDecimal value, BigDecimal[] ledger) {
         if (ledger == null) return value;
         return value.subtract(ledger[1]).subtract(ledger[2]);
+    }
+
+    private static BigDecimal bookedValue(com.feros.api.entity.Order o) {
+        return o.getTotalFreightAmount() != null ? o.getTotalFreightAmount() : BigDecimal.ZERO;
+    }
+
+    /** DELIVERED LRs in the range — the basis for "actual income" (freight is earned on delivery, not on invoicing). */
+    private List<Lr> deliveredLrsInRange(Long tenantId, LocalDate start, LocalDate end) {
+        return lrRepository.findByTenantIdAndLrStatusAndDateRange(tenantId, LrStatus.DELIVERED, start, end);
+    }
+
+    private static BigDecimal lrFreight(Lr lr) {
+        return FreightUtil.calculateFreight(lr, lr.getOrder());
+    }
+
+    private BigDecimal deliveredRevenue(Long tenantId, LocalDate start, LocalDate end) {
+        return deliveredLrsInRange(tenantId, start, end).stream()
+                .map(ReportServiceImpl::lrFreight).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /** Delivered freight per order = Σ FreightUtil over DELIVERED LRs (actual value, not booked). */
+    private Map<Long, BigDecimal> deliveredFreightByOrder(List<Long> orderIds) {
+        if (orderIds.isEmpty()) return Map.of();
+        return lrRepository.findByOrderIdInAndIsActiveTrue(orderIds).stream()
+                .filter(l -> l.getLrStatus() == LrStatus.DELIVERED)
+                .collect(Collectors.groupingBy(l -> l.getOrder().getId(),
+                        Collectors.reducing(BigDecimal.ZERO,
+                                l -> FreightUtil.calculateFreight(l, l.getOrder()), BigDecimal::add)));
     }
 
     @Override
@@ -1519,12 +1547,14 @@ public class ReportServiceImpl implements ReportService {
 
         List<Long> ids = orders.stream().map(com.feros.api.entity.Order::getId).toList();
         Map<Long, BigDecimal[]> ledger = ledgerByOrder(ids);
+        Map<Long, BigDecimal> deliveredValue = deliveredFreightByOrder(ids);
         java.util.Set<Long> invoiced = ids.isEmpty()
                 ? java.util.Set.of()
                 : new java.util.HashSet<>(invoiceLrRepository.findInvoicedOrderIds(ids));
 
         return orders.stream().map(o -> {
             BigDecimal[] led = ledger.get(o.getId());
+            BigDecimal value = deliveredValue.getOrDefault(o.getId(), BigDecimal.ZERO);
             return OrderRegisterRow.builder()
                 .orderId(o.getId())
                 .orderNumber(o.getOrderNumber())
@@ -1540,7 +1570,7 @@ public class ReportServiceImpl implements ReportService {
                 .totalWeightFulfilled(o.getTotalWeightFulfilled())
                 .freightRateType(o.getFreightRateType() != null ? o.getFreightRateType().name() : "—")
                 .freightRate(o.getFreightRate())
-                .totalFreightAmount(o.getTotalFreightAmount())
+                .totalFreightAmount(value)  // delivered qty × rate (actual), not booked
                 .orderStatus(o.getOrderStatus() != null ? o.getOrderStatus().name() : "—")
                 .orderPaymentStatus(o.getOrderPaymentStatus() != null ? o.getOrderPaymentStatus().name() : "—")
                 .shortfallWeight(o.getShortCloseReason() != null && o.getTotalWeight() != null
@@ -1551,7 +1581,7 @@ public class ReportServiceImpl implements ReportService {
                 .advanceReceived(led != null ? led[0] : BigDecimal.ZERO)
                 .paidAmount(led != null ? led[1].subtract(led[0]) : BigDecimal.ZERO)
                 .deductionAmount(led != null ? led[2] : BigDecimal.ZERO)
-                .balance(orderBalance(o, led))
+                .balance(orderBalance(value, led))
                 .vehicleCount(orderVehicleAllocationRepository.countByOrderIdAndIsActiveTrue(o.getId()))
                 .durationDays(o.getExpectedDeliveryDate() != null
                         ? (int) ChronoUnit.DAYS.between(o.getOrderDate(), o.getExpectedDeliveryDate())
@@ -1624,7 +1654,7 @@ public class ReportServiceImpl implements ReportService {
                     .totalFreightAmount(orders.stream().map(com.feros.api.entity.Order::getTotalFreightAmount).filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add))
                     .balance(orders.stream()
                             .filter(o -> o.getOrderStatus() != OrderStatus.CANCELLED)
-                            .map(o -> orderBalance(o, ledger.get(o.getId())))
+                            .map(o -> orderBalance(bookedValue(o), ledger.get(o.getId())))
                             .reduce(BigDecimal.ZERO, BigDecimal::add))
                     .billingCompletedOrders((int) orders.stream()
                             .filter(o -> totalLrs.getOrDefault(o.getId(), 0L) > 0
@@ -1684,7 +1714,7 @@ public class ReportServiceImpl implements ReportService {
                             .totalWeight(o.getTotalWeight())
                             .totalWeightFulfilled(o.getTotalWeightFulfilled())
                             .orderStatus(o.getOrderStatus() != null ? o.getOrderStatus().name() : "—")
-                            .balance(orderBalance(o, ledger.get(o.getId())))
+                            .balance(orderBalance(bookedValue(o), ledger.get(o.getId())))
                             .build();
                 })
                 .sorted(Comparator.comparingLong(OverdueOrderRow::getDaysOverdue).reversed())
@@ -2730,11 +2760,10 @@ public class ReportServiceImpl implements ReportService {
     public PnlSummaryRow getPnlSummary(LocalDate startDate, LocalDate endDate) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
 
-        List<InvoiceLr> invoiceLrs = invoiceLrRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
-        BigDecimal totalInvoiced = invoiceLrs.stream()
-                .map(il -> il.getTotalAmount() != null ? il.getTotalAmount() : BigDecimal.ZERO)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        // Actual income = delivered freight (earned on delivery), not invoiced amount.
+        BigDecimal totalInvoiced = deliveredRevenue(tenantId, startDate, endDate);
 
+        List<InvoiceLr> invoiceLrs = invoiceLrRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
         BigDecimal totalCollected = paymentsForInvoiceLrs(tenantId, invoiceLrs).stream()
                 .map(p -> p.getAmount() != null ? p.getAmount() : BigDecimal.ZERO)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -2804,9 +2833,9 @@ public class ReportServiceImpl implements ReportService {
     public List<ClientPnlRow> getClientPnl(LocalDate startDate, LocalDate endDate) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
 
-        List<InvoiceLr> invoiceLrs = invoiceLrRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
-        Map<Long, List<InvoiceLr>> byClient = invoiceLrs.stream()
-                .collect(Collectors.groupingBy(il -> il.getOrder().getClient().getId()));
+        // Revenue = delivered freight (actual income); collected still comes from invoice payments.
+        Map<Long, List<Lr>> byClient = deliveredLrsInRange(tenantId, startDate, endDate).stream()
+                .collect(Collectors.groupingBy(l -> l.getOrder().getClient().getId()));
 
         List<LrTripExpense> expenses = tripExpenseRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
         Map<Long, BigDecimal> itemTotalById = buildItemTotalMap(expenses);
@@ -2816,6 +2845,7 @@ public class ReportServiceImpl implements ReportService {
                         Collectors.reducing(BigDecimal.ZERO, e -> tripTotal(e, itemTotalById), BigDecimal::add)
                 ));
 
+        List<InvoiceLr> invoiceLrs = invoiceLrRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
         Map<Long, BigDecimal> collectedByClient = paymentsForInvoiceLrs(tenantId, invoiceLrs).stream()
                 .collect(Collectors.groupingBy(
                         p -> p.getInvoice().getClient().getId(),
@@ -2824,10 +2854,9 @@ public class ReportServiceImpl implements ReportService {
 
         return byClient.entrySet().stream().map(entry -> {
             Long clientId = entry.getKey();
-            List<InvoiceLr> cLrs = entry.getValue();
+            List<Lr> cLrs = entry.getValue();
             Client client = cLrs.get(0).getOrder().getClient();
-            BigDecimal revenue = cLrs.stream()
-                    .map(il -> il.getTotalAmount() != null ? il.getTotalAmount() : BigDecimal.ZERO)
+            BigDecimal revenue = cLrs.stream().map(ReportServiceImpl::lrFreight)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal collected = collectedByClient.getOrDefault(clientId, BigDecimal.ZERO);
             BigDecimal tripExp = expByClient.getOrDefault(clientId, BigDecimal.ZERO);
@@ -2850,10 +2879,9 @@ public class ReportServiceImpl implements ReportService {
     public List<VehiclePnlRow> getVehiclePnl(LocalDate startDate, LocalDate endDate) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
 
-        List<InvoiceLr> invoiceLrs = invoiceLrRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
-        Map<Long, List<InvoiceLr>> byVehicle = invoiceLrs.stream()
-                .filter(il -> il.getLr().getVehicleAllocation() != null && il.getLr().getVehicleAllocation().getVehicle() != null)
-                .collect(Collectors.groupingBy(il -> il.getLr().getVehicleAllocation().getVehicle().getId()));
+        Map<Long, List<Lr>> byVehicle = deliveredLrsInRange(tenantId, startDate, endDate).stream()
+                .filter(l -> l.getVehicleAllocation() != null && l.getVehicleAllocation().getVehicle() != null)
+                .collect(Collectors.groupingBy(l -> l.getVehicleAllocation().getVehicle().getId()));
 
         List<LrTripExpense> expenses = tripExpenseRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
         Map<Long, BigDecimal> itemTotalById = buildItemTotalMap(expenses);
@@ -2915,10 +2943,9 @@ public class ReportServiceImpl implements ReportService {
 
         return byVehicle.entrySet().stream().map(entry -> {
             Long vehicleId = entry.getKey();
-            List<InvoiceLr> vLrs = entry.getValue();
-            Vehicle vehicle = vLrs.get(0).getLr().getVehicleAllocation().getVehicle();
-            BigDecimal revenue = vLrs.stream()
-                    .map(il -> il.getTotalAmount() != null ? il.getTotalAmount() : BigDecimal.ZERO)
+            List<Lr> vLrs = entry.getValue();
+            Vehicle vehicle = vLrs.get(0).getVehicleAllocation().getVehicle();
+            BigDecimal revenue = vLrs.stream().map(ReportServiceImpl::lrFreight)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal tripExp = tripExpByVehicle.getOrDefault(vehicleId, BigDecimal.ZERO);
             BigDecimal fuel = fuelByVehicle.getOrDefault(vehicleId, BigDecimal.ZERO);
@@ -2949,11 +2976,10 @@ public class ReportServiceImpl implements ReportService {
     public List<RoutePnlRow> getRoutePnl(LocalDate startDate, LocalDate endDate) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
 
-        List<InvoiceLr> invoiceLrs = invoiceLrRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
-        Map<String, List<InvoiceLr>> byRoute = invoiceLrs.stream()
-                .filter(il -> il.getOrder().getSourceCity() != null && il.getOrder().getDestinationCity() != null)
-                .collect(Collectors.groupingBy(il ->
-                        il.getOrder().getSourceCity().getName() + "||" + il.getOrder().getDestinationCity().getName()));
+        Map<String, List<Lr>> byRoute = deliveredLrsInRange(tenantId, startDate, endDate).stream()
+                .filter(l -> l.getOrder().getSourceCity() != null && l.getOrder().getDestinationCity() != null)
+                .collect(Collectors.groupingBy(l ->
+                        l.getOrder().getSourceCity().getName() + "||" + l.getOrder().getDestinationCity().getName()));
 
         List<LrTripExpense> expenses = tripExpenseRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
         Map<Long, BigDecimal> itemTotalById = buildItemTotalMap(expenses);
@@ -2968,9 +2994,8 @@ public class ReportServiceImpl implements ReportService {
             String[] parts = entry.getKey().split("\\|\\|", 2);
             String fromCity = parts[0];
             String toCity = parts.length > 1 ? parts[1] : "—";
-            List<InvoiceLr> routeLrs = entry.getValue();
-            BigDecimal revenue = routeLrs.stream()
-                    .map(il -> il.getTotalAmount() != null ? il.getTotalAmount() : BigDecimal.ZERO)
+            List<Lr> routeLrs = entry.getValue();
+            BigDecimal revenue = routeLrs.stream().map(ReportServiceImpl::lrFreight)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal tripExp = expByRoute.getOrDefault(entry.getKey(), BigDecimal.ZERO);
             return RoutePnlRow.builder()
@@ -2991,15 +3016,13 @@ public class ReportServiceImpl implements ReportService {
     public List<ClientVehiclePnlRow> getClientVehiclePnl(LocalDate startDate, LocalDate endDate) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
 
-        List<InvoiceLr> invoiceLrs = invoiceLrRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
-
         record CvKey(Long clientId, Long vehicleId) {}
 
-        Map<CvKey, List<InvoiceLr>> grouped = invoiceLrs.stream()
-                .filter(il -> il.getLr().getVehicleAllocation() != null && il.getLr().getVehicleAllocation().getVehicle() != null)
-                .collect(Collectors.groupingBy(il -> new CvKey(
-                        il.getOrder().getClient().getId(),
-                        il.getLr().getVehicleAllocation().getVehicle().getId()
+        Map<CvKey, List<Lr>> grouped = deliveredLrsInRange(tenantId, startDate, endDate).stream()
+                .filter(l -> l.getVehicleAllocation() != null && l.getVehicleAllocation().getVehicle() != null)
+                .collect(Collectors.groupingBy(l -> new CvKey(
+                        l.getOrder().getClient().getId(),
+                        l.getVehicleAllocation().getVehicle().getId()
                 )));
 
         List<LrTripExpense> expenses = tripExpenseRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
@@ -3013,11 +3036,10 @@ public class ReportServiceImpl implements ReportService {
 
         return grouped.entrySet().stream().map(entry -> {
             CvKey key = entry.getKey();
-            List<InvoiceLr> rows = entry.getValue();
+            List<Lr> rows = entry.getValue();
             com.feros.api.entity.Client client = rows.get(0).getOrder().getClient();
-            Vehicle vehicle = rows.get(0).getLr().getVehicleAllocation().getVehicle();
-            BigDecimal revenue = rows.stream()
-                    .map(il -> il.getTotalAmount() != null ? il.getTotalAmount() : BigDecimal.ZERO)
+            Vehicle vehicle = rows.get(0).getVehicleAllocation().getVehicle();
+            BigDecimal revenue = rows.stream().map(ReportServiceImpl::lrFreight)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             BigDecimal tripExp = expGrouped.getOrDefault(key, BigDecimal.ZERO);
             return ClientVehiclePnlRow.builder()
@@ -3044,14 +3066,10 @@ public class ReportServiceImpl implements ReportService {
 
         List<Lr> lrs = lrRepository.findByTenantIdAndDateRange(tenantId, startDate, endDate);
 
-        // Revenue: map lrId → InvoiceLr.totalAmount
-        List<InvoiceLr> invoiceLrs = invoiceLrRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
-        Map<Long, BigDecimal> revenueByLr = invoiceLrs.stream()
-                .collect(Collectors.toMap(
-                        il -> il.getLr().getId(),
-                        il -> il.getTotalAmount() != null ? il.getTotalAmount() : BigDecimal.ZERO,
-                        BigDecimal::add
-                ));
+        // Revenue = delivered freight (actual income); undelivered LRs contribute 0.
+        Map<Long, BigDecimal> revenueByLr = lrs.stream()
+                .filter(l -> l.getLrStatus() == LrStatus.DELIVERED)
+                .collect(Collectors.toMap(Lr::getId, ReportServiceImpl::lrFreight, BigDecimal::add));
 
         // Expenses: map lrId → trip total
         List<LrTripExpense> expenses = tripExpenseRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
@@ -3092,13 +3110,11 @@ public class ReportServiceImpl implements ReportService {
     public List<CategoryPnlRow> getCategoryPnl(LocalDate startDate, LocalDate endDate) {
         Long tenantId = SecurityUtil.getCurrentTenantId();
 
-        // Revenue by vehicle (by LR date)
-        List<InvoiceLr> invoiceLrs = invoiceLrRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);
-        Map<Long, BigDecimal> revenueByVehicle = invoiceLrs.stream()
-                .filter(il -> il.getLr().getVehicleAllocation() != null && il.getLr().getVehicleAllocation().getVehicle() != null)
-                .collect(Collectors.groupingBy(il -> il.getLr().getVehicleAllocation().getVehicle().getId(),
-                        Collectors.reducing(BigDecimal.ZERO,
-                                il -> il.getTotalAmount() != null ? il.getTotalAmount() : BigDecimal.ZERO, BigDecimal::add)));
+        // Revenue by vehicle = delivered freight (actual income), by LR date
+        Map<Long, BigDecimal> revenueByVehicle = deliveredLrsInRange(tenantId, startDate, endDate).stream()
+                .filter(l -> l.getVehicleAllocation() != null && l.getVehicleAllocation().getVehicle() != null)
+                .collect(Collectors.groupingBy(l -> l.getVehicleAllocation().getVehicle().getId(),
+                        Collectors.reducing(BigDecimal.ZERO, ReportServiceImpl::lrFreight, BigDecimal::add)));
 
         // Trip expenses by vehicle
         List<LrTripExpense> expenses = tripExpenseRepository.findByTenantIdAndLrDateRange(tenantId, startDate, endDate);

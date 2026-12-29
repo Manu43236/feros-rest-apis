@@ -205,14 +205,19 @@ public class LrServiceImpl implements LrService {
 
         boolean weightChanging = (request.getLoadedWeight() != null && !request.getLoadedWeight().equals(lr.getLoadedWeight()))
                 || (request.getDeliveredWeight() != null && !request.getDeliveredWeight().equals(lr.getDeliveredWeight()));
-        // Super admin can override the invoice lock and edit anything (incl. delivered/invoiced LRs).
+        // Super admin / admin can override the invoice lock and edit anything (incl. delivered/invoiced LRs).
         if (weightChanging && invoiceLrRepository.existsByLrIdAndIsActiveTrue(lr.getId())
-                && !SecurityUtil.isSuperAdminOrImpersonating()) {
+                && !SecurityUtil.isSuperAdminOrImpersonating() && !SecurityUtil.isAdmin()) {
             throw new FerosException(
                     "Weight cannot be changed — this LR is already invoiced. Cancel the invoice first, then edit the LR.",
                     HttpStatus.BAD_REQUEST);
         }
 
+        // Super admin / admin may correct the LR document date
+        if (request.getLrDate() != null
+                && (SecurityUtil.isSuperAdminOrImpersonating() || SecurityUtil.isAdmin())) {
+            lr.setLrDate(request.getLrDate());
+        }
         if (request.getLoadedWeight() != null) lr.setLoadedWeight(request.getLoadedWeight());
         if (request.getLoadedAt() != null) lr.setLoadedAt(request.getLoadedAt());
         if (request.getEwayBillNumber() != null) lr.setEwayBillNumber(request.getEwayBillNumber());

@@ -11,6 +11,7 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 public class UpdateLrRequest {
+    private LocalDate lrDate;
     private BigDecimal loadedWeight;
     private LocalDateTime loadedAt;
     private BigDecimal deliveredWeight;
