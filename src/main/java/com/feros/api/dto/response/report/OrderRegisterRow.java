@@ -20,7 +20,9 @@ public class OrderRegisterRow {
     private String toCity;
     private String toState;
     private BigDecimal totalWeight;
-    private BigDecimal totalWeightFulfilled;
+    private BigDecimal totalWeightFulfilled;  // delivered qty (DELIVERED LRs only)
+    private BigDecimal loadedWeightQty;       // loaded qty (all non-cancelled LRs)
+    private String billingOn;                 // LOADED_WEIGHT / DELIVERED_WEIGHT — the freight basis
     private String freightRateType;
     private BigDecimal freightRate;
     private BigDecimal totalFreightAmount;
