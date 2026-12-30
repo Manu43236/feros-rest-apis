@@ -22,6 +22,9 @@ public interface StaffProfileRepository extends JpaRepository<StaffProfile, Long
         "SELECT sp FROM StaffProfile sp " +
         "JOIN FETCH sp.user " +
         "LEFT JOIN FETCH sp.designation " +
+        "LEFT JOIN FETCH sp.employmentType " +
+        "LEFT JOIN FETCH sp.city " +
+        "LEFT JOIN FETCH sp.state " +
         "WHERE sp.tenant.id = :tenantId")
     List<StaffProfile> findDirectoryByTenantId(@org.springframework.data.repository.query.Param("tenantId") Long tenantId);
 

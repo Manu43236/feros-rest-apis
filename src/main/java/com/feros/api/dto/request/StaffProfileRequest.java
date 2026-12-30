@@ -29,6 +29,7 @@ public class StaffProfileRequest {
     private String bankBranchName;
     private String aadharNumber;
     private String aadharName;
+    private String panNumber;
     private String nomineeName;
     private String nomineeRelation;
     private LocalDate nomineeDateOfBirth;

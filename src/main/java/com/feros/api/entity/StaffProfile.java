@@ -85,6 +85,9 @@ public class StaffProfile extends BaseEntity {
     @Column(name = "aadhar_name")
     private String aadharName;
 
+    @Column(name = "pan_number")
+    private String panNumber;
+
     @Column(name = "nominee_name")
     private String nomineeName;
 

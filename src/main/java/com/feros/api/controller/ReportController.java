@@ -1429,9 +1429,35 @@ public class ReportController {
     public ResponseEntity<byte[]> exportStaffDirectory(
             @RequestParam(defaultValue = "csv") String format) {
         List<StaffDirectoryRow> rows = reportService.getStaffDirectory();
-        String[] headers = {"Name", "Role", "Designation", "Joining Date"};
+        String[] headers = {
+                "Name", "Staff No.", "Role", "Designation", "Employment Type", "Status",
+                "Phone", "Date of Birth", "Joining Date",
+                "Address", "City", "State", "Pincode",
+                "Emergency Contact", "Emergency Phone",
+                "Bank Name", "Bank Branch", "Account Holder", "Account Number", "IFSC Code",
+                "Aadhaar Number", "Aadhaar Name", "PAN Number",
+                "License Number", "License Expiry",
+                "Nominee Name", "Nominee Relation", "Nominee DOB", "Nominee Aadhaar",
+                "Salary Type", "Monthly Salary", "Allowed Off Days", "Skip Calendar",
+                "Vehicles Access", "Equipment Access", "Leases Access",
+                "Profile Photo"
+        };
         List<String[]> data = rows.stream().map(r -> new String[]{
-                r.getName(), r.getRole(), r.getDesignation(), r.getJoiningDate()
+                safe(r.getName()), safe(r.getStaffNo()), safe(r.getRole()), safe(r.getDesignation()),
+                safe(r.getEmploymentType()), safe(r.getStatus()),
+                safe(r.getPhone()), safe(r.getDateOfBirth()), safe(r.getJoiningDate()),
+                safe(r.getAddress()), safe(r.getCity()), safe(r.getState()), safe(r.getPincode()),
+                safe(r.getEmergencyContactName()), safe(r.getEmergencyContactPhone()),
+                safe(r.getBankName()), safe(r.getBankBranchName()), safe(r.getAccountHolderName()),
+                safe(r.getAccountNumber()), safe(r.getIfscCode()),
+                safe(r.getAadharNumber()), safe(r.getAadharName()), safe(r.getPanNumber()),
+                safe(r.getLicenseNumber()), safe(r.getLicenseExpiryDate()),
+                safe(r.getNomineeName()), safe(r.getNomineeRelation()), safe(r.getNomineeDateOfBirth()),
+                safe(r.getNomineeAadharNumber()),
+                safe(r.getSalaryType()), safe(r.getMonthlySalary()), safe(r.getAllowedOffDays()),
+                safe(r.getSkipCalendar()),
+                safe(r.getCanAccessVehicles()), safe(r.getCanAccessEquipment()), safe(r.getCanAccessLeases()),
+                safe(r.getProfilePhotoUrl())
         }).toList();
         return export("staff-directory", "Staff Directory", headers, data, format);
     }

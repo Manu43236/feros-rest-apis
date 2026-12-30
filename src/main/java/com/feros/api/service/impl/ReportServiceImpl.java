@@ -4160,22 +4160,63 @@ public class ReportServiceImpl implements ReportService {
     public List<StaffDirectoryRow> getStaffDirectory() {
         Long tenantId = SecurityUtil.getCurrentTenantId();
         return staffProfileRepository.findDirectoryByTenantId(tenantId).stream()
-                .map(sp -> {
-                    User u = sp.getUser();
-                    String role = u.getRoles().stream()
-                            .map(r -> r.getName().name())
-                            .sorted()
-                            .collect(Collectors.joining(", "));
-                    return StaffDirectoryRow.builder()
-                            .staffId(sp.getId())
-                            .name(u.getName())
-                            .role(role.isBlank() ? "—" : role)
-                            .designation(sp.getDesignation() != null ? sp.getDesignation().getName() : "—")
-                            .joiningDate(sp.getJoiningDate() != null ? sp.getJoiningDate().toString() : "—")
-                            .build();
-                })
+                .map(this::toDirectoryRow)
                 .sorted(Comparator.comparing(StaffDirectoryRow::getName, String.CASE_INSENSITIVE_ORDER))
                 .toList();
+    }
+
+    /**
+     * Maps a staff profile to the full directory row. Carries every onboarding/add-edit
+     * field (personal, address, emergency, bank, Aadhaar, licence, nominee, payroll, access)
+     * excluding only secrets (PIN) and internal audit columns. Bank/Aadhaar numbers are
+     * shown in full — the directory endpoint is admin-restricted and tenant-scoped.
+     */
+    private StaffDirectoryRow toDirectoryRow(StaffProfile sp) {
+        User u = sp.getUser();
+        String role = u.getRoles().stream()
+                .map(r -> r.getName().name())
+                .sorted()
+                .collect(Collectors.joining(", "));
+        return StaffDirectoryRow.builder()
+                .staffId(sp.getId())
+                .name(u.getName())
+                .staffNo(u.getUserNumber())
+                .role(role.isBlank() ? "—" : role)
+                .designation(sp.getDesignation() != null ? sp.getDesignation().getName() : null)
+                .employmentType(sp.getEmploymentType() != null ? sp.getEmploymentType().getName() : null)
+                .status(Boolean.FALSE.equals(u.getIsActive()) ? "Inactive" : "Active")
+                .phone(u.getPhone())
+                .dateOfBirth(sp.getDateOfBirth() != null ? sp.getDateOfBirth().toString() : null)
+                .joiningDate(sp.getJoiningDate() != null ? sp.getJoiningDate().toString() : null)
+                .address(sp.getAddress())
+                .city(sp.getCity() != null ? sp.getCity().getName() : null)
+                .state(sp.getState() != null ? sp.getState().getName() : null)
+                .pincode(sp.getPincode())
+                .emergencyContactName(sp.getEmergencyContactName())
+                .emergencyContactPhone(sp.getEmergencyContactPhone())
+                .bankName(sp.getBankName())
+                .bankBranchName(sp.getBankBranchName())
+                .accountHolderName(sp.getAccountHolderName())
+                .accountNumber(sp.getAccountNumber())
+                .ifscCode(sp.getIfscCode())
+                .aadharNumber(sp.getAadharNumber())
+                .aadharName(sp.getAadharName())
+                .panNumber(sp.getPanNumber())
+                .licenseNumber(sp.getLicenseNumber())
+                .licenseExpiryDate(sp.getLicenseExpiryDate() != null ? sp.getLicenseExpiryDate().toString() : null)
+                .nomineeName(sp.getNomineeName())
+                .nomineeRelation(sp.getNomineeRelation())
+                .nomineeDateOfBirth(sp.getNomineeDateOfBirth() != null ? sp.getNomineeDateOfBirth().toString() : null)
+                .nomineeAadharNumber(sp.getNomineeAadharNumber())
+                .salaryType(sp.getSalaryType() != null ? sp.getSalaryType().name() : null)
+                .monthlySalary(sp.getMonthlySalary() != null ? sp.getMonthlySalary().toPlainString() : null)
+                .allowedOffDays(sp.getAllowedOffDays() != null ? String.valueOf(sp.getAllowedOffDays()) : null)
+                .skipCalendar(Boolean.TRUE.equals(sp.getSkipCalendar()) ? "Yes" : "No")
+                .canAccessVehicles(Boolean.TRUE.equals(sp.getCanAccessVehicles()) ? "Yes" : "No")
+                .canAccessEquipment(Boolean.TRUE.equals(sp.getCanAccessEquipment()) ? "Yes" : "No")
+                .canAccessLeases(Boolean.TRUE.equals(sp.getCanAccessLeases()) ? "Yes" : "No")
+                .profilePhotoUrl(sp.getProfilePhotoUrl())
+                .build();
     }
 
     // ── Role-wise Staff Statistics ──────────────────────────────────────────────
@@ -4219,13 +4260,9 @@ public class ReportServiceImpl implements ReportService {
             LocalDate joined = sp.getJoiningDate() != null ? sp.getJoiningDate()
                     : (createdAt != null ? createdAt.toLocalDate() : null);
             if (joined != null && java.time.YearMonth.from(joined).equals(thisMonth)) {
-                newJoiners.add(StaffDirectoryRow.builder()
-                        .staffId(sp.getId())
-                        .name(u.getName())
-                        .role(role)
-                        .designation(sp.getDesignation() != null ? sp.getDesignation().getName() : "—")
-                        .joiningDate(joined.toString())
-                        .build());
+                StaffDirectoryRow row = toDirectoryRow(sp);
+                row.setJoiningDate(joined.toString());   // HR joining date, else record creation date
+                newJoiners.add(row);
             }
         }
 

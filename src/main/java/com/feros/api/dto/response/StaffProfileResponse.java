@@ -50,6 +50,7 @@ public class StaffProfileResponse {
 
     private String aadharNumber;
     private String aadharName;
+    private String panNumber;
 
     private String nomineeName;
     private String nomineeRelation;

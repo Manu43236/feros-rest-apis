@@ -54,6 +54,21 @@ public class StaffProfileServiceImpl implements StaffProfileService {
                 .orElseThrow(() -> new FerosException("Tenant not found", HttpStatus.NOT_FOUND));
     }
 
+    // Standard Indian PAN: 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F).
+    private static final java.util.regex.Pattern PAN_PATTERN =
+            java.util.regex.Pattern.compile("^[A-Z]{5}[0-9]{4}[A-Z]$");
+
+    /** PAN is optional. When supplied it is trimmed + upper-cased and must match the standard format. */
+    private static String normalizePan(String raw) {
+        if (raw == null) return null;
+        String pan = raw.trim().toUpperCase();
+        if (pan.isEmpty()) return null;
+        if (!PAN_PATTERN.matcher(pan).matches()) {
+            throw new FerosException("Invalid PAN. Expected format: ABCDE1234F", HttpStatus.BAD_REQUEST);
+        }
+        return pan;
+    }
+
     @Override
     @Transactional
     public StaffProfileResponse createOrUpdateProfile(Long userId, StaffProfileRequest request) {
@@ -89,6 +104,7 @@ public class StaffProfileServiceImpl implements StaffProfileService {
         profile.setBankBranchName(request.getBankBranchName());
         profile.setAadharNumber(request.getAadharNumber());
         profile.setAadharName(request.getAadharName());
+        profile.setPanNumber(normalizePan(request.getPanNumber()));
         profile.setNomineeName(request.getNomineeName());
         profile.setNomineeRelation(request.getNomineeRelation());
         profile.setNomineeDateOfBirth(request.getNomineeDateOfBirth());
@@ -487,6 +503,7 @@ public class StaffProfileServiceImpl implements StaffProfileService {
                 .bankBranchName(p.getBankBranchName())
                 .aadharNumber(p.getAadharNumber())
                 .aadharName(p.getAadharName())
+                .panNumber(p.getPanNumber())
                 .nomineeName(p.getNomineeName())
                 .nomineeRelation(p.getNomineeRelation())
                 .nomineeDateOfBirth(p.getNomineeDateOfBirth())
